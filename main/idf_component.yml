@@ -23,21 +23,29 @@ dependencies:
   espressif/esp_io_expander_tca9554: ~2.0.3
   waveshare/custom_io_expander_ch32v003: ^2.0.0
   espressif/esp_lcd_panel_io_additions: ^1.0.1~1
-  78/esp_lcd_nv3023: ==1.0.1
-  78/esp-wifi-connect: ~4.0.0
+  # ── 本地 vendor（2026-12-18 自立改造）────────────────────────────────────────
+  # 这 6 个组件原本从 ESP Component Registry 的 78/*（上游作者个人命名空间）拉取。
+  # 现已把源码固定在 vendor_components/<name>/，构建不再访问该命名空间。
+  # 来源、版本、校验和与改动记录见 vendor_components/VENDORED.md。
+  78/esp_lcd_nv3023:
+    path: ../vendor_components/esp_lcd_nv3023
+  78/esp-wifi-connect:
+    path: ../vendor_components/esp-wifi-connect
   # Stay below the P4 rev>=3.0 CMake gate until rev-1.x boards are retired.
   espressif/esp_audio_effects: ~1.3.0
   espressif/esp_audio_codec: ~2.5.0
-  78/esp-ml307: ~3.8.3
+  78/esp-ml307:
+    path: ../vendor_components/esp-ml307
   78/uart-uhci:
-    version: ^0.4.1
+    path: ../vendor_components/uart-uhci
     rules:
     - if: target not in [esp32]
   78/uart-eth-modem:
-    version: ~0.7.2
+    path: ../vendor_components/uart-eth-modem
     rules:
     - if: target not in [esp32]
-  78/xiaozhi-fonts: ~2.0.0
+  78/xiaozhi-fonts:
+    path: ../vendor_components/xiaozhi-fonts
   espressif/led_strip: ~3.0.3
   espressif/esp_codec_dev: ~1.6.2
   espressif/esp-sr: ==2.4.7

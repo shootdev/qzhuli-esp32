@@ -2,9 +2,13 @@ menu "Xiaozhi Assistant"
 
 config OTA_URL
     string "Default OTA URL"
-    default "https://api.tenclass.net/xiaozhi/ota/"
+    default "https://ota.qzhuli.com/device/ota/"
     help
         The application will access this URL to check for new firmwares and server address.
+
+        Q助理 自建服务端（见 docs/qzhuli-selfhosted-zh.md）。设备只对接自有接口，
+        不要改回任何第三方（含上游 xiaozhi）地址：上游公司不可用不得影响我们的设备。
+        激活地址在该 URL 后追加 activate。
 
 choice
     prompt "Flash Assets"

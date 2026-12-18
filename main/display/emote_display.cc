@@ -202,7 +202,12 @@ bool EmoteDisplay::SetEmotion(const char* const emotion) {
 void EmoteDisplay::SetChatMessage(const char* const role, const char* const content) {
     ESP_LOGI(TAG, "SetChatMessage: %s, %s", role, content);
     if (emote_handle_ && content && strlen(content) > 0) {
-        if ((std::strcmp(role, "system") == 0) && std::strstr(content, "xiaozhi.me")) {
+        // 激活提示由 OTA 服务端下发，格式为 "<host>\n<code>"。原先这里用上游域名
+        // "xiaozhi.me" 做识别，设备改接自有服务端后就失效了；改为按格式识别，
+        // 不再依赖任何第三方域名（见 docs/qzhuli-selfhosted-zh.md）。
+        const bool is_activation_hint =
+            (std::strcmp(role, "system") == 0) && (std::strchr(content, '\n') != nullptr);
+        if (is_activation_hint) {
             size_t len = strlen(content);
             char* new_content = new char[len + 1];
             strcpy(new_content, content);

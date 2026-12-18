@@ -7,7 +7,8 @@ dist/
 .devcontainer/
 sdkconfig.old
 sdkconfig
-dependencies.lock
+# dependencies.lock 入库：锁定组件版本 + 记录 6 个 78/* 组件是本地 path 解析，
+# 防止有人把依赖改回上游 registry（见 docs/qzhuli-selfhosted-zh.md）
 .env
 releases/
 main/assets/lang_config.h
@@ -16,5 +17,7 @@ main/mmap_generate_emoji.h
 .cache
 *.pyc
 *.bin
+# vendor_components 里的字体二进制是构建必需资源（main/CMakeLists.txt 会拷贝），必须入库
+!vendor_components/**/*.bin
 mmap_generate_*.h
 .clangd

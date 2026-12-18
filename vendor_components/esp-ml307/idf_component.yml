@@ -1,0 +1,23 @@
+dependencies:
+  78/uart-uhci:
+    # vendored: 上游写 version: ^0.4.1，改为指向同目录下固定源码，避免回源 78/ 命名空间
+    path: ../uart-uhci
+    rules:
+    - if: target not in [esp32]
+  espressif/mqtt:
+    matches:
+    - if: idf_version >=6.0
+    version: ^1.0.0
+  idf: '>=5.5.2'
+description: ESP32 ML307 / EC801E / NT26K Cat.1 Cellular Module
+files:
+  exclude:
+  - .git
+  - dist
+license: Apache-2.0
+repository: git://github.com/78/esp-ml307.git
+repository_info:
+  commit_sha: e05390b934c43eca1a4c5a6e7eacb2e99b91bd43
+  path: .
+url: https://github.com/78/esp-ml307
+version: 3.8.3
