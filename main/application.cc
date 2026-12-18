@@ -554,6 +554,7 @@ void Application::CheckNewVersion() {
             ESP_LOGI(TAG, "Activating... %d/%d", i + 1, 10);
             esp_err_t err = ota_->Activate();
             if (err == ESP_OK) {
+                display->SetActivationCode("", "");
                 break;
             } else if (err == ESP_ERR_TIMEOUT) {
                 vTaskDelay(pdMS_TO_TICKS(3000));
@@ -775,13 +776,11 @@ void Application::ShowActivationCode(const std::string& code, const std::string&
          digit_sound{'6', Lang::Sounds::OGG_6}, digit_sound{'7', Lang::Sounds::OGG_7},
          digit_sound{'8', Lang::Sounds::OGG_8}, digit_sound{'9', Lang::Sounds::OGG_9}}};
 
+    // 屏幕用独立浮层显示，避免被聊天区顶部元素遮挡
+    Board::GetInstance().GetDisplay()->SetActivationCode(code.c_str(), message.c_str());
+
     // This sentence uses 9KB of SRAM, so we need to wait for it to finish
-    std::string display_message = message;
-    if (!code.empty()) {
-        display_message += "\n";
-        display_message += code;
-    }
-    Alert(Lang::Strings::ACTIVATION, display_message.c_str(), "link", Lang::Sounds::OGG_ACTIVATION);
+    Alert(Lang::Strings::ACTIVATION, message.c_str(), "neutral", Lang::Sounds::OGG_ACTIVATION);
 
     for (const auto& digit : code) {
         auto it = std::find_if(digit_sounds.begin(), digit_sounds.end(),

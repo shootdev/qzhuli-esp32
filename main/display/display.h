@@ -49,6 +49,8 @@ public:
     // physical refresh has already completed. Callers are free to ignore the result.
     virtual bool SetEmotion(const char* emotion);
     virtual void SetChatMessage(const char* role, const char* content);
+    // 激活浮层：传空 code 表示清除。默认实现忽略（OLED/表情屏无此能力）。
+    virtual void SetActivationCode(const char* code, const char* message) { (void)code; (void)message; }
     // Remove a matching message without clearing newer content, when supported.
     virtual void RemoveChatMessage(const char* role, const char* content) {}
     virtual void ClearChatMessages();

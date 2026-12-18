@@ -405,6 +405,74 @@ void LcdDisplay::ShowEmotion() {
     }
 }
 
+void LcdDisplay::SetActivationCode(const char* code, const char* message) {
+    if (!setup_ui_called_) {
+        return;
+    }
+    DisplayLockGuard lock(this);
+    lv_obj_t* screen = lv_screen_active();
+    if (screen == nullptr) {
+        return;
+    }
+    auto lvgl_theme = static_cast<LvglTheme*>(current_theme_);
+
+    // 空 code 表示清除浮层（激活完成后调用）
+    if (code == nullptr || *code == '\0') {
+        if (activation_popup_ != nullptr) {
+            lv_obj_del(activation_popup_);
+            activation_popup_ = nullptr;
+            activation_title_label_ = nullptr;
+            activation_code_label_ = nullptr;
+        }
+        return;
+    }
+
+    if (activation_popup_ == nullptr) {
+        activation_popup_ = lv_obj_create(screen);
+        lv_obj_set_scrollbar_mode(activation_popup_, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_clear_flag(activation_popup_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_size(activation_popup_, LV_HOR_RES * 86 / 100, LV_VER_RES * 64 / 100);
+        lv_obj_center(activation_popup_);
+        lv_obj_set_style_bg_color(activation_popup_, lvgl_theme->background_color(), 0);
+        lv_obj_set_style_bg_opa(activation_popup_, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(activation_popup_, lvgl_theme->border_color(), 0);
+        lv_obj_set_style_border_width(activation_popup_, 2, 0);
+        lv_obj_set_style_radius(activation_popup_, lvgl_theme->spacing(4), 0);
+        lv_obj_set_style_pad_all(activation_popup_, lvgl_theme->spacing(4), 0);
+
+        activation_title_label_ = lv_label_create(activation_popup_);
+        lv_obj_set_width(activation_title_label_, LV_HOR_RES * 78 / 100);
+        lv_label_set_long_mode(activation_title_label_, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_align(activation_title_label_, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_font(activation_title_label_, lvgl_theme->text_font()->font(), 0);
+        lv_obj_set_style_text_color(activation_title_label_, lvgl_theme->text_color(), 0);
+        lv_obj_align(activation_title_label_, LV_ALIGN_TOP_MID, 0, lvgl_theme->spacing(6));
+
+        activation_code_label_ = lv_label_create(activation_popup_);
+        lv_obj_set_style_text_font(activation_code_label_, lvgl_theme->text_font()->font(), 0);
+        lv_obj_set_style_text_color(activation_code_label_, lvgl_theme->text_color(), 0);
+        lv_obj_set_style_text_letter_space(activation_code_label_, 8, 0);
+        // 码放到底部，与上方提示语拉开距离
+        lv_obj_align(activation_code_label_, LV_ALIGN_BOTTOM_MID, 0, -lvgl_theme->spacing(10));
+    }
+
+    lv_label_set_text(activation_title_label_, (message != nullptr && *message != '\0')
+                                                   ? message
+                                                   : Lang::Strings::ACTIVATION);
+
+    // 6 位码逐字符插入空格，屏幕读数更清楚
+    std::string spaced;
+    for (const char* p = code; *p != '\0'; ++p) {
+        if (!spaced.empty()) {
+            spaced.push_back(' ');
+        }
+        spaced.push_back(*p);
+    }
+    lv_label_set_text(activation_code_label_, spaced.c_str());
+    lv_obj_move_foreground(activation_popup_);
+    ESP_LOGI(TAG, "Activation popup shown: code=%s", code);
+}
+
 #if CONFIG_USE_WECHAT_MESSAGE_STYLE
 void LcdDisplay::SetupUI() {
     // Prevent duplicate calls - if already called, return early
@@ -556,6 +624,7 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_style_text_color(emoji_label_, lvgl_theme->text_color(), 0);
     lv_label_set_text(emoji_label_, MATERIAL_SYMBOLS_ROBOT_2);
 }
+
 #if CONFIG_IDF_TARGET_ESP32P4
 #define MAX_MESSAGES 40
 #else
