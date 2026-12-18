@@ -2,7 +2,7 @@ menu "Xiaozhi Assistant"
 
 config OTA_URL
     string "Default OTA URL"
-    default "https://ota.qzhuli.com/device/ota/"
+    default "https://qota.7373.com.cn/ota/"
     help
         The application will access this URL to check for new firmwares and server address.
 
