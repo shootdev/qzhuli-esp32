@@ -32,11 +32,11 @@ protected:
     bool emotion_uses_image_ = false;
     lv_obj_t* emoji_box_ = nullptr;
     lv_obj_t* chat_message_label_ = nullptr;
-    lv_obj_t* identity_box_ = nullptr;      // 右上角：头像 + 名字 + 关系
-    lv_obj_t* identity_avatar_ = nullptr;   // 圆形裁剪容器
-    lv_obj_t* identity_initial_ = nullptr;
-    lv_obj_t* identity_name_ = nullptr;
-    lv_obj_t* identity_relation_ = nullptr;
+    lv_obj_t* identity_box_ = nullptr;      // 左上角身份卡片容器
+    lv_obj_t* identity_card_img_ = nullptr; // 整张卡片图（网关渲染：头像+名字+关系）
+    std::unique_ptr<LvglImage> identity_card_owned_;
+    std::string identity_card_url_;
+    std::thread identity_card_thread_;
     lv_obj_t* activation_popup_ = nullptr;
     lv_obj_t* activation_title_label_ = nullptr;
     lv_obj_t* activation_code_label_ = nullptr;
@@ -46,6 +46,7 @@ protected:
 
     void InitializeLcdThemes();
     void ShowEmotion();
+    void DownloadIdentityCard(const std::string& url);
     virtual bool Lock(int timeout_ms = 0) override;
     virtual void Unlock() override;
 
