@@ -26,8 +26,10 @@ private:
     std::string explain_token_;
     std::thread encoder_thread_;
     camera_fb_t* current_fb_ = nullptr;
-    uint8_t* encode_buf_ = nullptr;  // Buffer for JPEG encoding (with optional byte swap)
+    uint8_t* encode_buf_ = nullptr;  // Buffer for JPEG encoding (with optional byte swap/rotate)
     size_t encode_buf_size_ = 0;
+    uint16_t out_w_ = 0;  // Frame size after rotation (0 = not rotated, use current_fb_ size)
+    uint16_t out_h_ = 0;
 
 public:
     Esp32Camera(const camera_config_t& config);

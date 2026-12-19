@@ -1178,6 +1178,18 @@ menu "Camera Configuration"
         help
             Flip the captured camera image across the horizontal axis.
 
+    config XIAOZHI_CAMERA_ROTATE_DEG
+        int "Rotate captured camera image clockwise (degrees)"
+        range 0 270
+        default 0
+        help
+            Boards whose sensor is mounted sideways need the captured frame
+            rotated before preview and upload. Only 0/90/180/270 are honored;
+            other values are treated as 0. Implemented for esp32-camera
+            (Esp32Camera) RGB565 frames, which is what zhengchen/cam uses.
+            Set per board in config.json "sdkconfig_append"
+            (e.g. CONFIG_XIAOZHI_CAMERA_ROTATE_DEG=90), never by hand in sdkconfig.
+
     config XIAOZHI_CAMERA_ALLOW_JPEG_INPUT
         bool "Allow JPEG Input"
         default n

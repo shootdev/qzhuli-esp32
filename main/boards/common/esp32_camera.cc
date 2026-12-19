@@ -17,6 +17,13 @@
 
 #define TAG "Esp32Camera"
 
+// 传感器侧装时顺时针校正角度（Kconfig: Camera Configuration → Rotate）。只认 0/90/180/270。
+static constexpr int kCameraRotateDeg = CONFIG_XIAOZHI_CAMERA_ROTATE_DEG;
+
+static constexpr int NormalizeRotateDeg(int degrees) {
+    return (degrees == 90 || degrees == 180 || degrees == 270) ? degrees : 0;
+}
+
 #if CONFIG_XIAOZHI_CAMERA_MIRROR_CONFIGURED
 #if CONFIG_XIAOZHI_CAMERA_HMIRROR
 static constexpr bool kConfiguredHMirror = true;
@@ -94,10 +101,13 @@ bool Esp32Camera::Capture() {
         }
     }
 
-    // Prepare encode buffer for RGB565 format (with optional byte swapping)
+    // Prepare encode buffer for RGB565 format (with optional byte swapping + rotation)
     if (current_fb_->format == PIXFORMAT_RGB565) {
-        size_t pixel_count = current_fb_->width * current_fb_->height;
-        size_t data_size = pixel_count * 2;
+        const uint16_t in_w = current_fb_->width;
+        const uint16_t in_h = current_fb_->height;
+        const size_t pixel_count = size_t(in_w) * in_h;
+        const size_t data_size = pixel_count * 2;
+        const int rotate = NormalizeRotateDeg(kCameraRotateDeg);
 
         // Allocate or reallocate encode buffer if needed
         if (encode_buf_size_ < data_size) {
@@ -114,18 +124,47 @@ bool Esp32Camera::Capture() {
             encode_buf_size_ = data_size;
         }
 
-        // Copy data to encode buffer with optional byte swapping
+        // Copy data to encode buffer with byte swapping and/or rotation.
+        // 90/270 swap width and height, so preview and JPEG use out_w_/out_h_.
         uint16_t* src = (uint16_t*)current_fb_->buf;
         uint16_t* dst = (uint16_t*)encode_buf_;
-        if (swap_bytes_enabled_) {
+        const bool swap = swap_bytes_enabled_;
+        auto px = [swap](uint16_t v) { return swap ? __builtin_bswap16(v) : v; };
+        if (rotate == 90) {
+            out_w_ = in_h;
+            out_h_ = in_w;
+            for (uint16_t y = 0; y < in_h; y++) {
+                for (uint16_t x = 0; x < in_w; x++) {
+                    dst[size_t(x) * out_w_ + (in_h - 1 - y)] = px(src[size_t(y) * in_w + x]);
+                }
+            }
+        } else if (rotate == 180) {
+            out_w_ = in_w;
+            out_h_ = in_h;
             for (size_t i = 0; i < pixel_count; i++) {
-                dst[i] = __builtin_bswap16(src[i]);
+                dst[pixel_count - 1 - i] = px(src[i]);
+            }
+        } else if (rotate == 270) {
+            out_w_ = in_h;
+            out_h_ = in_w;
+            for (uint16_t y = 0; y < in_h; y++) {
+                for (uint16_t x = 0; x < in_w; x++) {
+                    dst[size_t(in_w - 1 - x) * out_w_ + y] = px(src[size_t(y) * in_w + x]);
+                }
             }
         } else {
-            memcpy(encode_buf_, current_fb_->buf, data_size);
+            out_w_ = in_w;
+            out_h_ = in_h;
+            if (swap) {
+                for (size_t i = 0; i < pixel_count; i++) {
+                    dst[i] = __builtin_bswap16(src[i]);
+                }
+            } else {
+                memcpy(encode_buf_, current_fb_->buf, data_size);
+            }
         }
 
-        // Allocate separate buffer for preview display
+        // Allocate separate buffer for preview display (uses the rotated frame)
         uint8_t* preview_data =
             (uint8_t*)heap_caps_malloc(data_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (preview_data != nullptr) {
@@ -133,14 +172,15 @@ bool Esp32Camera::Capture() {
             auto display = Board::GetInstance().GetDisplay();
             if (display != nullptr) {
                 display->SetPreviewImage(std::make_unique<LvglAllocatedImage>(
-                    preview_data, data_size, current_fb_->width, current_fb_->height,
-                    current_fb_->width * 2, LV_COLOR_FORMAT_RGB565));
+                    preview_data, data_size, out_w_, out_h_, out_w_ * 2, LV_COLOR_FORMAT_RGB565));
             } else {
                 heap_caps_free(preview_data);
             }
         }
     } else if (current_fb_->format == PIXFORMAT_JPEG) {
         // JPEG format preview usually requires decoding, skip preview display for now, just log
+        out_w_ = 0;
+        out_h_ = 0;
         ESP_LOGW(TAG, "JPEG capture success, len=%zu, but not supported for preview",
                  current_fb_->len);
     }
@@ -194,8 +234,8 @@ std::expected<std::string, std::string> Esp32Camera::Explain(const std::string& 
     // being assembled into one std::string: the server (ALB) rejects chunked
     // uploads, and a std::string that fails to grow aborts the firmware because
     // C++ exceptions are disabled.
-    const uint16_t w = current_fb_->width;
-    const uint16_t h = current_fb_->height;
+    const uint16_t w = out_w_ != 0 ? out_w_ : current_fb_->width;
+    const uint16_t h = out_h_ != 0 ? out_h_ : current_fb_->height;
     v4l2_pix_fmt_t enc_fmt;
     switch (current_fb_->format) {
         case PIXFORMAT_RGB565:
@@ -312,7 +352,7 @@ std::expected<std::string, std::string> Esp32Camera::Explain(const std::string& 
     size_t remain_stack_size = uxTaskGetStackHighWaterMark(nullptr);
     ESP_LOGI(TAG,
              "Explain image size=%dx%d, compressed size=%d, remain stack size=%d, question=%s\n%s",
-             current_fb_->width, current_fb_->height, (int)jpeg_size, (int)remain_stack_size,
+             w, h, (int)jpeg_size, (int)remain_stack_size,
              question.c_str(), result.c_str());
     return result;
 }
