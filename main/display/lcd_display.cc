@@ -323,9 +323,6 @@ MipiLcdDisplay::MipiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel
 }
 
 LcdDisplay::~LcdDisplay() {
-    if (identity_thread_.joinable()) {
-        identity_thread_.join();
-    }
     SetPreviewImage(nullptr);
 
     // Clean up GIF controller
@@ -438,95 +435,24 @@ void LcdDisplay::SetIdentity(const std::string& name, const std::string& relatio
         } else {
             lv_obj_remove_flag(identity_relation_, LV_OBJ_FLAG_HIDDEN);
         }
-        // 没有头像图时用名字首字兜底
-        if (identity_avatar_img_ == nullptr ||
-            lv_obj_has_flag(identity_avatar_img_, LV_OBJ_FLAG_HIDDEN)) {
-            size_t len = 1;
-            const unsigned char c0 = static_cast<unsigned char>(name[0]);
-            if (c0 >= 0xF0) {
-                len = 4;
-            } else if (c0 >= 0xE0) {
-                len = 3;
-            } else if (c0 >= 0xC0) {
-                len = 2;
-            }
-            if (len > name.size()) {
-                len = name.size();
-            }
-            lv_label_set_text(identity_initial_, name.substr(0, len).c_str());
-            lv_obj_remove_flag(identity_initial_, LV_OBJ_FLAG_HIDDEN);
+        // 头像先用名字首字（真实头像图片下一步再加）
+        size_t len = 1;
+        const unsigned char c0 = static_cast<unsigned char>(name[0]);
+        if (c0 >= 0xF0) {
+            len = 4;
+        } else if (c0 >= 0xE0) {
+            len = 3;
+        } else if (c0 >= 0xC0) {
+            len = 2;
         }
+        if (len > name.size()) {
+            len = name.size();
+        }
+        lv_label_set_text(identity_initial_, name.substr(0, len).c_str());
         lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(identity_box_);
     }
-    if (!avatar_url.empty() && avatar_url != identity_avatar_url_) {
-        identity_avatar_url_ = avatar_url;
-        LoadIdentityAvatar(avatar_url);
-    }
-}
-
-// 头像在独立线程里下载（HTTP + PNG 解码），完成后回到主循环替换 UI，避免卡住 LVGL。
-void LcdDisplay::LoadIdentityAvatar(const std::string& url) {
-    if (identity_thread_.joinable()) {
-        identity_thread_.join();
-    }
-    identity_thread_ = std::thread([this, url]() {
-        auto http = Board::GetInstance().GetNetwork()->CreateHttp(5);
-        if (!http) {
-            return;
-        }
-        if (auto opened = http->Open("GET", url); !opened) {
-            ESP_LOGW(TAG, "identity avatar open failed: %s", url.c_str());
-            return;
-        }
-        auto status_code = http->GetStatusCode();
-        if (!status_code || *status_code != 200) {
-            http->Close();
-            return;
-        }
-        size_t content_length = http->GetBodyLength();
-        if (content_length < 64 || content_length > 256 * 1024) {
-            http->Close();
-            return;
-        }
-        auto* buf = static_cast<char*>(
-            heap_caps_malloc(content_length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        if (buf == nullptr) {
-            http->Close();
-            return;
-        }
-        size_t total_read = 0;
-        while (total_read < content_length) {
-            auto ret = http->Read(buf + total_read, content_length - total_read);
-            if (!ret || *ret == 0) {
-                break;
-            }
-            total_read += *ret;
-        }
-        http->Close();
-        if (total_read == 0) {
-            heap_caps_free(buf);
-            return;
-        }
-        Application::GetInstance().Schedule([this, buf, total_read]() {
-            auto image = std::make_unique<LvglAllocatedImage>(buf, total_read);
-            if (!image->IsValid()) {
-                heap_caps_free(buf);
-                ESP_LOGW(TAG, "identity avatar decode failed");
-                return;
-            }
-            DisplayLockGuard lock(this);
-            identity_avatar_owned_ = std::move(image);
-            if (identity_avatar_img_ != nullptr) {
-                lv_image_set_src(identity_avatar_img_, identity_avatar_owned_->image_dsc());
-                lv_image_set_scale(identity_avatar_img_, 160);  // 64px → 40px
-                lv_obj_remove_flag(identity_avatar_img_, LV_OBJ_FLAG_HIDDEN);
-                if (identity_initial_ != nullptr) {
-                    lv_obj_add_flag(identity_initial_, LV_OBJ_FLAG_HIDDEN);
-                }
-            }
-        });
-    });
+    (void)avatar_url;  // 真实头像图片下一步接
 }
 
 void LcdDisplay::SetActivationCode(const char* code, const char* message) {
@@ -1173,10 +1099,6 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_style_text_color(identity_initial_, lvgl_theme->background_color(), 0);
     lv_label_set_text(identity_initial_, "?");
     lv_obj_center(identity_initial_);
-
-    identity_avatar_img_ = lv_image_create(identity_avatar_);
-    lv_obj_center(identity_avatar_img_);
-    lv_obj_add_flag(identity_avatar_img_, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t* identity_text_col = lv_obj_create(identity_box_);
     lv_obj_set_size(identity_text_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);

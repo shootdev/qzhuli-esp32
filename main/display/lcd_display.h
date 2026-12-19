@@ -34,13 +34,9 @@ protected:
     lv_obj_t* chat_message_label_ = nullptr;
     lv_obj_t* identity_box_ = nullptr;      // 右上角：头像 + 名字 + 关系
     lv_obj_t* identity_avatar_ = nullptr;   // 圆形裁剪容器
-    lv_obj_t* identity_avatar_img_ = nullptr;
     lv_obj_t* identity_initial_ = nullptr;
     lv_obj_t* identity_name_ = nullptr;
     lv_obj_t* identity_relation_ = nullptr;
-    std::unique_ptr<LvglImage> identity_avatar_owned_;
-    std::string identity_avatar_url_;
-    std::thread identity_thread_;
     lv_obj_t* activation_popup_ = nullptr;
     lv_obj_t* activation_title_label_ = nullptr;
     lv_obj_t* activation_code_label_ = nullptr;
@@ -50,7 +46,6 @@ protected:
 
     void InitializeLcdThemes();
     void ShowEmotion();
-    void LoadIdentityAvatar(const std::string& url);
     virtual bool Lock(int timeout_ms = 0) override;
     virtual void Unlock() override;
 
