@@ -388,8 +388,9 @@ void Application::HandleActivationDoneEvent() {
 
     if (!has_error) {
         Schedule([this]() {
-            // Play the success sound to indicate the device is ready
-            audio_service_.PlaySound(Lang::Sounds::OGG_SUCCESS);
+            // 开机联网就绪提示音：播 Q助理 品牌问候（assets/locales/<locale>/welcome.ogg）
+            // 上游只定义了 OGG_WELCOME 却没有调用点，实测开机不发声；这里替换原 success 音效
+            audio_service_.PlaySound(Lang::Sounds::OGG_WELCOME);
         });
     }
 }
