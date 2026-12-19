@@ -385,6 +385,16 @@ bool LcdDisplay::Lock(int timeout_ms) { return lvgl_port_lock(timeout_ms); }
 void LcdDisplay::Unlock() { lvgl_port_unlock(); }
 
 void LcdDisplay::ShowEmotion() {
+#if CONFIG_XIAOZHI_HIDE_EMOJI
+    // 文字优先屏：只留状态栏与聊天文字，不渲染大表情
+    if (emoji_label_ != nullptr) {
+        lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (emoji_image_ != nullptr) {
+        lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
+    }
+    return;
+#endif
     // Message cleanup must restore the selected renderer, not the boot logo.
     if (emoji_label_ != nullptr) {
         if (emotion_uses_image_) {
@@ -403,6 +413,35 @@ void LcdDisplay::ShowEmotion() {
     if (emotion_uses_image_ && gif_controller_ && !gif_controller_->IsPlaying()) {
         gif_controller_->Start();
     }
+}
+
+void LcdDisplay::SetIdentity(const std::string& name) {
+    if (identity_box_ == nullptr) {
+        ESP_LOGW(TAG, "SetIdentity('%s') called before SetupUI() - ignored", name.c_str());
+        return;
+    }
+    DisplayLockGuard lock(this);
+    if (name.empty()) {
+        lv_obj_add_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    // 头像取名字首字符（UTF-8 多字节安全截断）
+    size_t len = 1;
+    const unsigned char c0 = static_cast<unsigned char>(name[0]);
+    if (c0 >= 0xF0) {
+        len = 4;
+    } else if (c0 >= 0xE0) {
+        len = 3;
+    } else if (c0 >= 0xC0) {
+        len = 2;
+    }
+    if (len > name.size()) {
+        len = name.size();
+    }
+    lv_label_set_text(identity_initial_, name.substr(0, len).c_str());
+    lv_label_set_text(identity_name_, name.c_str());
+    lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(identity_box_);
 }
 
 void LcdDisplay::SetActivationCode(const char* code, const char* message) {
@@ -1011,10 +1050,47 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_style_text_font(emoji_label_, large_icon_font, 0);
     lv_obj_set_style_text_color(emoji_label_, lvgl_theme->text_color(), 0);
     lv_label_set_text(emoji_label_, MATERIAL_SYMBOLS_ROBOT_2);
+#if CONFIG_XIAOZHI_HIDE_EMOJI
+    lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
+#endif
 
     emoji_image_ = lv_img_create(emoji_box_);
     lv_obj_center(emoji_image_);
     lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
+
+    /* 身份标识：当前对话对象的头像首字 + 名字（由 MCP self.screen.set_identity 下发） */
+    identity_box_ = lv_obj_create(screen);
+    lv_obj_set_size(identity_box_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(identity_box_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(identity_box_, 0, 0);
+    lv_obj_set_style_pad_all(identity_box_, 0, 0);
+    lv_obj_set_style_pad_column(identity_box_, lvgl_theme->spacing(6), 0);
+    lv_obj_set_flex_flow(identity_box_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(identity_box_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_align(identity_box_, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);  // 未设置身份时不占屏
+
+    identity_avatar_ = lv_obj_create(identity_box_);
+    lv_obj_set_size(identity_avatar_, 64, 64);
+    lv_obj_set_style_radius(identity_avatar_, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(identity_avatar_, lvgl_theme->text_color(), 0);
+    lv_obj_set_style_bg_opa(identity_avatar_, LV_OPA_80, 0);
+    lv_obj_set_style_border_width(identity_avatar_, 0, 0);
+    lv_obj_set_style_pad_all(identity_avatar_, 0, 0);
+    lv_obj_remove_flag(identity_avatar_, LV_OBJ_FLAG_SCROLLABLE);
+
+    identity_initial_ = lv_label_create(identity_avatar_);
+    lv_obj_set_style_text_font(identity_initial_, text_font, 0);
+    lv_obj_set_style_text_color(identity_initial_, lvgl_theme->background_color(), 0);
+    lv_label_set_text(identity_initial_, "?");
+    lv_obj_center(identity_initial_);
+
+    identity_name_ = lv_label_create(identity_box_);
+    lv_obj_set_style_text_font(identity_name_, text_font, 0);
+    lv_obj_set_style_text_color(identity_name_, lvgl_theme->text_color(), 0);
+    lv_label_set_text(identity_name_, "");
 
     /* Middle layer: preview_image_ - centered display */
     preview_image_ = lv_image_create(screen);

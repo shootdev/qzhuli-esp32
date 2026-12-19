@@ -30,6 +30,10 @@ protected:
     bool emotion_uses_image_ = false;
     lv_obj_t* emoji_box_ = nullptr;
     lv_obj_t* chat_message_label_ = nullptr;
+    lv_obj_t* identity_box_ = nullptr;      // 当前对话对象：头像首字 + 名字
+    lv_obj_t* identity_avatar_ = nullptr;
+    lv_obj_t* identity_initial_ = nullptr;
+    lv_obj_t* identity_name_ = nullptr;
     lv_obj_t* activation_popup_ = nullptr;
     lv_obj_t* activation_title_label_ = nullptr;
     lv_obj_t* activation_code_label_ = nullptr;
@@ -52,6 +56,7 @@ public:
     virtual bool SetEmotion(const char* emotion) override;
     virtual void SetChatMessage(const char* role, const char* content) override;
     virtual void SetActivationCode(const char* code, const char* message) override;
+    virtual void SetIdentity(const std::string& name) override;
     virtual void RemoveChatMessage(const char* role, const char* content) override;
     virtual void ClearChatMessages() override;
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image) override;

@@ -293,6 +293,18 @@ void McpServer::AddCommonTools() {
                 });
     }
 
+    if (display != nullptr) {
+        AddTool("self.screen.set_identity",
+                "Show which conversation partner the user is currently talking to: draw the "
+                "partner's name and its avatar initial on screen. Call it whenever the partner "
+                "changes; pass an empty name to clear.",
+                PropertyList({Property("name", kPropertyTypeString)}),
+                [display](const PropertyList& properties) -> ReturnValue {
+                    display->SetIdentity(properties["name"].value<std::string>());
+                    return true;
+                });
+    }
+
     auto camera = board.GetCamera();
     if (camera) {
         AddTool("self.camera.take_photo",
