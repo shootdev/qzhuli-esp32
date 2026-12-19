@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "board.h"
+#include "application.h"
 
 #define TAG "LcdDisplay"
 
@@ -322,6 +323,9 @@ MipiLcdDisplay::MipiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel
 }
 
 LcdDisplay::~LcdDisplay() {
+    if (identity_thread_.joinable()) {
+        identity_thread_.join();
+    }
     SetPreviewImage(nullptr);
 
     // Clean up GIF controller
@@ -415,33 +419,114 @@ void LcdDisplay::ShowEmotion() {
     }
 }
 
-void LcdDisplay::SetIdentity(const std::string& name) {
+void LcdDisplay::SetIdentity(const std::string& name, const std::string& relation,
+                             const std::string& avatar_url) {
     if (identity_box_ == nullptr) {
         ESP_LOGW(TAG, "SetIdentity('%s') called before SetupUI() - ignored", name.c_str());
         return;
     }
-    DisplayLockGuard lock(this);
-    if (name.empty()) {
-        lv_obj_add_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
-        return;
+    {
+        DisplayLockGuard lock(this);
+        if (name.empty()) {
+            lv_obj_add_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
+            return;
+        }
+        lv_label_set_text(identity_name_, name.c_str());
+        lv_label_set_text(identity_relation_, relation.c_str());
+        if (relation.empty()) {
+            lv_obj_add_flag(identity_relation_, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_remove_flag(identity_relation_, LV_OBJ_FLAG_HIDDEN);
+        }
+        // 没有头像图时用名字首字兜底
+        if (identity_avatar_img_ == nullptr ||
+            lv_obj_has_flag(identity_avatar_img_, LV_OBJ_FLAG_HIDDEN)) {
+            size_t len = 1;
+            const unsigned char c0 = static_cast<unsigned char>(name[0]);
+            if (c0 >= 0xF0) {
+                len = 4;
+            } else if (c0 >= 0xE0) {
+                len = 3;
+            } else if (c0 >= 0xC0) {
+                len = 2;
+            }
+            if (len > name.size()) {
+                len = name.size();
+            }
+            lv_label_set_text(identity_initial_, name.substr(0, len).c_str());
+            lv_obj_remove_flag(identity_initial_, LV_OBJ_FLAG_HIDDEN);
+        }
+        lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(identity_box_);
     }
-    // 头像取名字首字符（UTF-8 多字节安全截断）
-    size_t len = 1;
-    const unsigned char c0 = static_cast<unsigned char>(name[0]);
-    if (c0 >= 0xF0) {
-        len = 4;
-    } else if (c0 >= 0xE0) {
-        len = 3;
-    } else if (c0 >= 0xC0) {
-        len = 2;
+    if (!avatar_url.empty() && avatar_url != identity_avatar_url_) {
+        identity_avatar_url_ = avatar_url;
+        LoadIdentityAvatar(avatar_url);
     }
-    if (len > name.size()) {
-        len = name.size();
+}
+
+// 头像在独立线程里下载（HTTP + PNG 解码），完成后回到主循环替换 UI，避免卡住 LVGL。
+void LcdDisplay::LoadIdentityAvatar(const std::string& url) {
+    if (identity_thread_.joinable()) {
+        identity_thread_.join();
     }
-    lv_label_set_text(identity_initial_, name.substr(0, len).c_str());
-    lv_label_set_text(identity_name_, name.c_str());
-    lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(identity_box_);
+    identity_thread_ = std::thread([this, url]() {
+        auto http = Board::GetInstance().GetNetwork()->CreateHttp(5);
+        if (!http) {
+            return;
+        }
+        if (auto opened = http->Open("GET", url); !opened) {
+            ESP_LOGW(TAG, "identity avatar open failed: %s", url.c_str());
+            return;
+        }
+        auto status_code = http->GetStatusCode();
+        if (!status_code || *status_code != 200) {
+            http->Close();
+            return;
+        }
+        size_t content_length = http->GetBodyLength();
+        if (content_length < 64 || content_length > 256 * 1024) {
+            http->Close();
+            return;
+        }
+        auto* buf = static_cast<char*>(
+            heap_caps_malloc(content_length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (buf == nullptr) {
+            http->Close();
+            return;
+        }
+        size_t total_read = 0;
+        while (total_read < content_length) {
+            auto ret = http->Read(buf + total_read, content_length - total_read);
+            if (!ret || *ret == 0) {
+                break;
+            }
+            total_read += *ret;
+        }
+        http->Close();
+        if (total_read == 0) {
+            heap_caps_free(buf);
+            return;
+        }
+        Application::GetInstance().Schedule([this, buf, total_read]() {
+            auto image = std::make_unique<LvglAllocatedImage>(buf, total_read);
+            if (!image->IsValid()) {
+                heap_caps_free(buf);
+                ESP_LOGW(TAG, "identity avatar decode failed");
+                return;
+            }
+            DisplayLockGuard lock(this);
+            identity_avatar_owned_ = std::move(image);
+            if (identity_avatar_img_ != nullptr) {
+                lv_image_set_src(identity_avatar_img_, identity_avatar_owned_->image_dsc());
+                lv_image_set_scale(identity_avatar_img_, 160);  // 64px → 40px
+                lv_obj_remove_flag(identity_avatar_img_, LV_OBJ_FLAG_HIDDEN);
+                if (identity_initial_ != nullptr) {
+                    lv_obj_add_flag(identity_initial_, LV_OBJ_FLAG_HIDDEN);
+                }
+            }
+        });
+    });
 }
 
 void LcdDisplay::SetActivationCode(const char* code, const char* message) {
@@ -1058,25 +1143,27 @@ void LcdDisplay::SetupUI() {
     lv_obj_center(emoji_image_);
     lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
 
-    /* 身份标识：当前对话对象的头像首字 + 名字（由 MCP self.screen.set_identity 下发） */
+    /* 右上角身份区：头像在前，名字第一行，关系第二行（位于顶部状态栏下方） */
     identity_box_ = lv_obj_create(screen);
     lv_obj_set_size(identity_box_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(identity_box_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(identity_box_, 0, 0);
     lv_obj_set_style_pad_all(identity_box_, 0, 0);
-    lv_obj_set_style_pad_column(identity_box_, lvgl_theme->spacing(6), 0);
+    lv_obj_set_style_pad_column(identity_box_, lvgl_theme->spacing(3), 0);
     lv_obj_set_flex_flow(identity_box_, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(identity_box_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+    lv_obj_set_flex_align(identity_box_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_align(identity_box_, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_align(identity_box_, LV_ALIGN_TOP_LEFT, lvgl_theme->spacing(3),
+                 text_font->line_height + lvgl_theme->spacing(8));
     lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);  // 未设置身份时不占屏
 
     identity_avatar_ = lv_obj_create(identity_box_);
-    lv_obj_set_size(identity_avatar_, 64, 64);
+    lv_obj_set_size(identity_avatar_, 44, 44);
     lv_obj_set_style_radius(identity_avatar_, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_clip_corner(identity_avatar_, true, 0);
     lv_obj_set_style_bg_color(identity_avatar_, lvgl_theme->text_color(), 0);
-    lv_obj_set_style_bg_opa(identity_avatar_, LV_OPA_80, 0);
+    lv_obj_set_style_bg_opa(identity_avatar_, LV_OPA_70, 0);
     lv_obj_set_style_border_width(identity_avatar_, 0, 0);
     lv_obj_set_style_pad_all(identity_avatar_, 0, 0);
     lv_obj_remove_flag(identity_avatar_, LV_OBJ_FLAG_SCROLLABLE);
@@ -1087,10 +1174,31 @@ void LcdDisplay::SetupUI() {
     lv_label_set_text(identity_initial_, "?");
     lv_obj_center(identity_initial_);
 
-    identity_name_ = lv_label_create(identity_box_);
+    identity_avatar_img_ = lv_image_create(identity_avatar_);
+    lv_obj_center(identity_avatar_img_);
+    lv_obj_add_flag(identity_avatar_img_, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t* identity_text_col = lv_obj_create(identity_box_);
+    lv_obj_set_size(identity_text_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(identity_text_col, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(identity_text_col, 0, 0);
+    lv_obj_set_style_pad_all(identity_text_col, 0, 0);
+    lv_obj_set_style_pad_row(identity_text_col, 0, 0);
+    lv_obj_set_flex_flow(identity_text_col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(identity_text_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END,
+                          LV_FLEX_ALIGN_END);
+    lv_obj_remove_flag(identity_text_col, LV_OBJ_FLAG_SCROLLABLE);
+
+    identity_name_ = lv_label_create(identity_text_col);
     lv_obj_set_style_text_font(identity_name_, text_font, 0);
     lv_obj_set_style_text_color(identity_name_, lvgl_theme->text_color(), 0);
     lv_label_set_text(identity_name_, "");
+
+    identity_relation_ = lv_label_create(identity_text_col);
+    lv_obj_set_style_text_font(identity_relation_, text_font, 0);
+    lv_obj_set_style_text_color(identity_relation_, lvgl_theme->text_color(), 0);
+    lv_obj_set_style_text_opa(identity_relation_, LV_OPA_60, 0);
+    lv_label_set_text(identity_relation_, "");
 
     /* Middle layer: preview_image_ - centered display */
     preview_image_ = lv_image_create(screen);

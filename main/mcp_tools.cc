@@ -295,12 +295,18 @@ void McpServer::AddCommonTools() {
 
     if (display != nullptr) {
         AddTool("self.screen.set_identity",
-                "Show which conversation partner the user is currently talking to: draw the "
-                "partner's name and its avatar initial on screen. Call it whenever the partner "
-                "changes; pass an empty name to clear.",
-                PropertyList({Property("name", kPropertyTypeString)}),
+                "Show which conversation partner the user is currently talking to. Draw the "
+                "partner's avatar (square PNG URL, rendered in a 44px circle), the display name "
+                "on the first line and the relation on the second line, at the top-right corner "
+                "under the status bar. Call it whenever the partner changes; pass an empty name "
+                "to clear.",
+                PropertyList({Property("name", kPropertyTypeString),
+                              Property("relation", kPropertyTypeString),
+                              Property("avatar_url", kPropertyTypeString)}),
                 [display](const PropertyList& properties) -> ReturnValue {
-                    display->SetIdentity(properties["name"].value<std::string>());
+                    display->SetIdentity(properties["name"].value<std::string>(),
+                                         properties["relation"].value<std::string>(),
+                                         properties["avatar_url"].value<std::string>());
                     return true;
                 });
     }

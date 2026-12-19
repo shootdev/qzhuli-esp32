@@ -8,6 +8,8 @@
 #include <esp_lcd_panel_ops.h>
 #include <atomic>
 #include <memory>
+#include <string>
+#include <thread>
 
 #define PREVIEW_IMAGE_DURATION_MS 5000
 
@@ -30,10 +32,15 @@ protected:
     bool emotion_uses_image_ = false;
     lv_obj_t* emoji_box_ = nullptr;
     lv_obj_t* chat_message_label_ = nullptr;
-    lv_obj_t* identity_box_ = nullptr;      // 当前对话对象：头像首字 + 名字
-    lv_obj_t* identity_avatar_ = nullptr;
+    lv_obj_t* identity_box_ = nullptr;      // 右上角：头像 + 名字 + 关系
+    lv_obj_t* identity_avatar_ = nullptr;   // 圆形裁剪容器
+    lv_obj_t* identity_avatar_img_ = nullptr;
     lv_obj_t* identity_initial_ = nullptr;
     lv_obj_t* identity_name_ = nullptr;
+    lv_obj_t* identity_relation_ = nullptr;
+    std::unique_ptr<LvglImage> identity_avatar_owned_;
+    std::string identity_avatar_url_;
+    std::thread identity_thread_;
     lv_obj_t* activation_popup_ = nullptr;
     lv_obj_t* activation_title_label_ = nullptr;
     lv_obj_t* activation_code_label_ = nullptr;
@@ -43,6 +50,7 @@ protected:
 
     void InitializeLcdThemes();
     void ShowEmotion();
+    void LoadIdentityAvatar(const std::string& url);
     virtual bool Lock(int timeout_ms = 0) override;
     virtual void Unlock() override;
 
@@ -56,7 +64,8 @@ public:
     virtual bool SetEmotion(const char* emotion) override;
     virtual void SetChatMessage(const char* role, const char* content) override;
     virtual void SetActivationCode(const char* code, const char* message) override;
-    virtual void SetIdentity(const std::string& name) override;
+    virtual void SetIdentity(const std::string& name, const std::string& relation,
+                             const std::string& avatar_url) override;
     virtual void RemoveChatMessage(const char* role, const char* content) override;
     virtual void ClearChatMessages() override;
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image) override;

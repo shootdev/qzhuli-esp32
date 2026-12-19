@@ -53,8 +53,13 @@ public:
     virtual void SetChatMessage(const char* role, const char* content);
     // 激活浮层：传空 code 表示清除。默认实现忽略（OLED/表情屏无此能力）。
     virtual void SetActivationCode(const char* code, const char* message) { (void)code; (void)message; }
-    // 当前对话对象的身份（头像首字 + 名字）。空名字表示清除。默认实现忽略。
-    virtual void SetIdentity(const std::string& name) { (void)name; }
+    // 当前对话对象的身份：名字 + 关系（数字员工/在职同事…）+ 头像 URL。空名字表示清除。
+    virtual void SetIdentity(const std::string& name, const std::string& relation,
+                             const std::string& avatar_url) {
+        (void)name;
+        (void)relation;
+        (void)avatar_url;
+    }
     // Remove a matching message without clearing newer content, when supported.
     virtual void RemoveChatMessage(const char* role, const char* content) {}
     virtual void ClearChatMessages();
