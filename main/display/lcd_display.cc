@@ -435,7 +435,7 @@ void LcdDisplay::SetIdentity(const std::string& name, const std::string& relatio
         } else {
             lv_obj_remove_flag(identity_relation_, LV_OBJ_FLAG_HIDDEN);
         }
-        // 头像先用名字首字（真实头像图片下一步再加）
+        // 头像位先用名字首字（真实头像图片稍后接入）
         size_t len = 1;
         const unsigned char c0 = static_cast<unsigned char>(name[0]);
         if (c0 >= 0xF0) {
@@ -541,6 +541,11 @@ void LcdDisplay::SetupUI() {
 
     auto screen = lv_screen_active();
     lv_obj_set_style_text_font(screen, text_font, 0);
+    // 中文子集字体缺字形（ASCII 占位符、英文名）时回退到内置字体，
+    // 否则 LVGL 求字形宽度会拿到非法函数指针直接 panic。
+    if (auto theme_text_font = lvgl_theme->text_font()) {
+        theme_text_font->SetFallback(&BUILTIN_TEXT_FONT);
+    }
     lv_obj_set_style_text_color(screen, lvgl_theme->text_color(), 0);
     lv_obj_set_style_bg_color(screen, lvgl_theme->background_color(), 0);
 
@@ -1037,6 +1042,11 @@ void LcdDisplay::SetupUI() {
 
     auto screen = lv_screen_active();
     lv_obj_set_style_text_font(screen, text_font, 0);
+    // 中文子集字体缺字形（ASCII 占位符、英文名）时回退到内置字体，
+    // 否则 LVGL 求字形宽度会拿到非法函数指针直接 panic。
+    if (auto theme_text_font = lvgl_theme->text_font()) {
+        theme_text_font->SetFallback(&BUILTIN_TEXT_FONT);
+    }
     lv_obj_set_style_text_color(screen, lvgl_theme->text_color(), 0);
     lv_obj_set_style_bg_color(screen, lvgl_theme->background_color(), 0);
 
@@ -1069,58 +1079,35 @@ void LcdDisplay::SetupUI() {
     lv_obj_center(emoji_image_);
     lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
 
-    /* 右上角身份区：头像在前，名字第一行，关系第二行（位于顶部状态栏下方） */
+    /* 左上角身份区：绝对定位（避免 SIZE_CONTENT 嵌套 flex），头像在前，名字/关系在右 */
     identity_box_ = lv_obj_create(screen);
-    lv_obj_set_size(identity_box_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_size(identity_box_, 210, 52);
     lv_obj_set_style_bg_opa(identity_box_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(identity_box_, 0, 0);
     lv_obj_set_style_pad_all(identity_box_, 0, 0);
-    lv_obj_set_style_pad_column(identity_box_, lvgl_theme->spacing(3), 0);
-    lv_obj_set_flex_flow(identity_box_, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(identity_box_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_align(identity_box_, LV_ALIGN_TOP_LEFT, lvgl_theme->spacing(3),
+    lv_obj_align(identity_box_, LV_ALIGN_TOP_LEFT, lvgl_theme->spacing(4),
                  text_font->line_height + lvgl_theme->spacing(8));
     lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);  // 未设置身份时不占屏
 
-    identity_avatar_ = lv_obj_create(identity_box_);
-    lv_obj_set_size(identity_avatar_, 44, 44);
-    lv_obj_set_style_radius(identity_avatar_, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_clip_corner(identity_avatar_, true, 0);
-    lv_obj_set_style_bg_color(identity_avatar_, lvgl_theme->text_color(), 0);
-    lv_obj_set_style_bg_opa(identity_avatar_, LV_OPA_70, 0);
-    lv_obj_set_style_border_width(identity_avatar_, 0, 0);
-    lv_obj_set_style_pad_all(identity_avatar_, 0, 0);
-    lv_obj_remove_flag(identity_avatar_, LV_OBJ_FLAG_SCROLLABLE);
-
-    identity_initial_ = lv_label_create(identity_avatar_);
+    identity_initial_ = lv_label_create(identity_box_);
     lv_obj_set_style_text_font(identity_initial_, text_font, 0);
-    lv_obj_set_style_text_color(identity_initial_, lvgl_theme->background_color(), 0);
-    lv_label_set_text(identity_initial_, "?");
-    lv_obj_center(identity_initial_);
+    lv_obj_set_style_text_color(identity_initial_, lvgl_theme->text_color(), 0);
+    lv_label_set_text(identity_initial_, "");  // 不要放 ASCII 占位符：中文子集字体缺字形会让 LVGL 取宽度崩
+    lv_obj_align(identity_initial_, LV_ALIGN_LEFT_MID, 0, 0);
 
-    lv_obj_t* identity_text_col = lv_obj_create(identity_box_);
-    lv_obj_set_size(identity_text_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(identity_text_col, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(identity_text_col, 0, 0);
-    lv_obj_set_style_pad_all(identity_text_col, 0, 0);
-    lv_obj_set_style_pad_row(identity_text_col, 0, 0);
-    lv_obj_set_flex_flow(identity_text_col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(identity_text_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END,
-                          LV_FLEX_ALIGN_END);
-    lv_obj_remove_flag(identity_text_col, LV_OBJ_FLAG_SCROLLABLE);
-
-    identity_name_ = lv_label_create(identity_text_col);
+    identity_name_ = lv_label_create(identity_box_);
     lv_obj_set_style_text_font(identity_name_, text_font, 0);
     lv_obj_set_style_text_color(identity_name_, lvgl_theme->text_color(), 0);
     lv_label_set_text(identity_name_, "");
+    lv_obj_align(identity_name_, LV_ALIGN_TOP_LEFT, 52, 0);
 
-    identity_relation_ = lv_label_create(identity_text_col);
+    identity_relation_ = lv_label_create(identity_box_);
     lv_obj_set_style_text_font(identity_relation_, text_font, 0);
     lv_obj_set_style_text_color(identity_relation_, lvgl_theme->text_color(), 0);
     lv_obj_set_style_text_opa(identity_relation_, LV_OPA_60, 0);
     lv_label_set_text(identity_relation_, "");
+    lv_obj_align(identity_relation_, LV_ALIGN_TOP_LEFT, 52, 26);
 
     /* Middle layer: preview_image_ - centered display */
     preview_image_ = lv_image_create(screen);

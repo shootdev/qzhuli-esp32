@@ -996,8 +996,7 @@ config XIAOZHI_HIDE_EMOJI
     default n
     help
         Keep the status bar and chat text but never render the big centered
-        emotion glyph/GIF. Intended for small screens where the chat text
-        matters more than the animated face.
+        emotion glyph/GIF.
 
 choice WAKE_WORD_TYPE
     prompt "Wake Word Implementation Type"
