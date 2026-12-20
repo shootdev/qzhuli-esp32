@@ -158,6 +158,17 @@ void LvglDisplay::SetStatus(const char* status) {
         return;
     }
     lv_label_set_text(status_label_, status);
+    // 状态文字按状态着色（老板 2026-12-20）：待命灰、聆听中绿、正在回答蓝
+    if (strcmp(status, Lang::Strings::LISTENING) == 0) {
+        lv_obj_set_style_text_color(status_label_, lv_color_hex(0x35C29A), 0);
+    } else if (strcmp(status, Lang::Strings::SPEAKING) == 0) {
+        lv_obj_set_style_text_color(status_label_, lv_color_hex(0x4C8DFF), 0);
+    } else if (strcmp(status, Lang::Strings::STANDBY) == 0) {
+        lv_obj_set_style_text_color(status_label_, lv_color_hex(0xA9B6C4), 0);
+    } else {
+        auto theme = static_cast<LvglTheme*>(current_theme_);
+        lv_obj_set_style_text_color(status_label_, theme->text_color(), 0);
+    }
     lv_obj_remove_flag(status_label_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(notification_label_, LV_OBJ_FLAG_HIDDEN);
 

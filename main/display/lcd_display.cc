@@ -48,17 +48,18 @@ void LcdDisplay::InitializeLcdThemes() {
     light_theme->set_large_icon_font(large_icon_font);
     light_theme->set_emoji_font(emoji_font);
 
-    // dark theme
+    // dark theme —— 配色对齐设计稿「ESP32三态界面-v2」：
+    // 底 #101418 / 卡片 #1A2029 / 描边 #26303B / 文字 #F2F5F8
     auto dark_theme = new LvglTheme("dark");
-    dark_theme->set_background_color(lv_color_hex(0x000000));
-    dark_theme->set_text_color(lv_color_hex(0xFFFFFF));
-    dark_theme->set_chat_background_color(lv_color_hex(0x1F1F1F));
-    dark_theme->set_user_bubble_color(lv_color_hex(0x00FF00));
-    dark_theme->set_assistant_bubble_color(lv_color_hex(0x222222));
-    dark_theme->set_system_bubble_color(lv_color_hex(0x000000));
-    dark_theme->set_system_text_color(lv_color_hex(0xFFFFFF));
-    dark_theme->set_border_color(lv_color_hex(0xFFFFFF));
-    dark_theme->set_low_battery_color(lv_color_hex(0xFF0000));
+    dark_theme->set_background_color(lv_color_hex(0x101418));
+    dark_theme->set_text_color(lv_color_hex(0xF2F5F8));
+    dark_theme->set_chat_background_color(lv_color_hex(0x101418));
+    dark_theme->set_user_bubble_color(lv_color_hex(0x35C29A));
+    dark_theme->set_assistant_bubble_color(lv_color_hex(0x1A2029));
+    dark_theme->set_system_bubble_color(lv_color_hex(0x1A2029));
+    dark_theme->set_system_text_color(lv_color_hex(0xA9B6C4));
+    dark_theme->set_border_color(lv_color_hex(0x26303B));
+    dark_theme->set_low_battery_color(lv_color_hex(0xE05B5B));
     dark_theme->set_text_font(text_font);
     dark_theme->set_icon_font(icon_font);
     dark_theme->set_large_icon_font(large_icon_font);
@@ -80,7 +81,11 @@ LcdDisplay::LcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_
 
     // Load theme from settings
     Settings settings("display", false);
-    std::string theme_name = settings.GetString("theme", "light");
+    // 本机型统一深色（老板 2026-12-20：屏幕要按深色设计稿显示）
+    std::string theme_name = settings.GetString("theme", "dark");
+    if (theme_name != "dark") {
+        theme_name = "dark";
+    }
     current_theme_ = LvglThemeManager::GetInstance().GetTheme(theme_name);
 
     // Create a timer to hide the preview image
@@ -326,6 +331,9 @@ LcdDisplay::~LcdDisplay() {
     if (identity_card_thread_.joinable()) {
         identity_card_thread_.join();
     }
+    if (standby_card_thread_.joinable()) {
+        standby_card_thread_.join();
+    }
     SetPreviewImage(nullptr);
 
     // Clean up GIF controller
@@ -420,7 +428,7 @@ void LcdDisplay::ShowEmotion() {
 }
 
 void LcdDisplay::SetIdentity(const std::string& name, const std::string& relation,
-                             const std::string& avatar_url) {
+                             const std::string& avatar_url, const std::string& standby_url) {
     if (identity_box_ == nullptr) {
         ESP_LOGW(TAG, "SetIdentity('%s') called before SetupUI() - ignored", name.c_str());
         return;
@@ -435,6 +443,11 @@ void LcdDisplay::SetIdentity(const std::string& name, const std::string& relatio
     if (!avatar_url.empty() && avatar_url != identity_card_url_) {
         identity_card_url_ = avatar_url;
         DownloadIdentityCard(avatar_url);
+    }
+    // 待机页整屏图（大头像居中 + 名字 + 关系 + 唤醒提示）
+    if (!standby_url.empty() && standby_url != standby_card_url_) {
+        standby_card_url_ = standby_url;
+        DownloadStandbyCard(standby_url);
     }
 }
 
@@ -498,6 +511,93 @@ void LcdDisplay::DownloadIdentityCard(const std::string& url) {
             }
         });
     });
+}
+
+// 待机页整屏图在独立线程下载，完成后回主循环设置到 standby_img_。
+// 只保留在状态栏之下，不要 move_foreground，否则会盖住状态文字。
+void LcdDisplay::DownloadStandbyCard(const std::string& url) {
+    if (standby_card_thread_.joinable()) {
+        standby_card_thread_.join();
+    }
+    standby_card_thread_ = std::thread([this, url]() {
+        auto http = Board::GetInstance().GetNetwork()->CreateHttp(5);
+        if (!http) {
+            return;
+        }
+        if (auto opened = http->Open("GET", url); !opened) {
+            ESP_LOGW(TAG, "standby card open failed: %s", url.c_str());
+            return;
+        }
+        auto status_code = http->GetStatusCode();
+        if (!status_code || *status_code != 200) {
+            http->Close();
+            return;
+        }
+        size_t content_length = http->GetBodyLength();
+        if (content_length < 64 || content_length > 512 * 1024) {
+            http->Close();
+            return;
+        }
+        auto* buf = static_cast<char*>(
+            heap_caps_malloc(content_length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (buf == nullptr) {
+            http->Close();
+            return;
+        }
+        size_t total_read = 0;
+        while (total_read < content_length) {
+            auto ret = http->Read(buf + total_read, content_length - total_read);
+            if (!ret || *ret == 0) {
+                break;
+            }
+            total_read += *ret;
+        }
+        http->Close();
+        if (total_read == 0) {
+            heap_caps_free(buf);
+            return;
+        }
+        Application::GetInstance().Schedule([this, buf, total_read]() {
+            auto image = std::make_unique<LvglAllocatedImage>(buf, total_read);
+            if (!image->IsValid()) {
+                heap_caps_free(buf);
+                ESP_LOGW(TAG, "standby card decode failed (%u bytes)", (unsigned)total_read);
+                return;
+            }
+            DisplayLockGuard lock(this);
+            standby_card_owned_ = std::move(image);
+            if (standby_img_ != nullptr) {
+                lv_image_set_src(standby_img_, standby_card_owned_->image_dsc());
+                if (standby_visible_) {
+                    lv_obj_remove_flag(standby_img_, LV_OBJ_FLAG_HIDDEN);
+                }
+            }
+        });
+    });
+}
+
+void LcdDisplay::SetStandbyVisible(bool visible) {
+    if (standby_img_ == nullptr) {
+        return;
+    }
+    DisplayLockGuard lock(this);
+    if (standby_visible_ == visible) {
+        return;
+    }
+    standby_visible_ = visible;
+    if (visible) {
+        if (standby_card_owned_ != nullptr) {
+            lv_obj_remove_flag(standby_img_, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (identity_box_ != nullptr) {
+            lv_obj_add_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
+        }
+    } else {
+        lv_obj_add_flag(standby_img_, LV_OBJ_FLAG_HIDDEN);
+        if (identity_box_ != nullptr && identity_card_owned_ != nullptr) {
+            lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
 }
 
 void LcdDisplay::SetActivationCode(const char* code, const char* message) {
@@ -1140,6 +1240,11 @@ void LcdDisplay::SetupUI() {
     lv_obj_align(identity_card_img_, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_add_flag(identity_card_img_, LV_OBJ_FLAG_HIDDEN);
 
+    /* 待机页整屏图（网关渲染 320×240）：IDLE 时显示，位于状态栏之下 */
+    standby_img_ = lv_image_create(screen);
+    lv_obj_align(standby_img_, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_add_flag(standby_img_, LV_OBJ_FLAG_HIDDEN);
+
     /* Middle layer: preview_image_ - centered display */
     preview_image_ = lv_image_create(screen);
     lv_obj_set_size(preview_image_, width_ / 2, height_ / 2);
@@ -1221,27 +1326,30 @@ void LcdDisplay::SetupUI() {
     lv_obj_align(status_label_, LV_ALIGN_CENTER, 0, 0);
 
 #if CONFIG_USE_MULTILINE_CHAT_MESSAGE
-    /* Bottom bar - auto height, grows upward with wrapped text */
+    /* 正文区：固定从身份信息下方（y=78）占满到屏底，左对齐、逐行向下生长。
+       老板 2026-12-20 要求正文占据绝大部分屏幕。 */
     bottom_bar_ = lv_obj_create(screen);
     lv_obj_set_width(bottom_bar_, LV_HOR_RES);
-    lv_obj_set_height(bottom_bar_, LV_SIZE_CONTENT);
+    lv_obj_set_height(bottom_bar_, LV_VER_RES - 78);
     lv_obj_set_style_radius(bottom_bar_, 0, 0);
-    lv_obj_set_style_bg_color(bottom_bar_, lvgl_theme->background_color(), 0);
-    lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_50, 0);
+    lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_text_color(bottom_bar_, lvgl_theme->text_color(), 0);
-    lv_obj_set_style_pad_all(bottom_bar_, lvgl_theme->spacing(4), 0);
+    lv_obj_set_style_pad_all(bottom_bar_, 0, 0);
+    lv_obj_set_style_pad_left(bottom_bar_, lvgl_theme->spacing(4), 0);
+    lv_obj_set_style_pad_right(bottom_bar_, lvgl_theme->spacing(4), 0);
+    lv_obj_set_style_pad_top(bottom_bar_, lvgl_theme->spacing(2), 0);
     lv_obj_set_style_border_width(bottom_bar_, 0, 0);
     lv_obj_set_scrollbar_mode(bottom_bar_, LV_SCROLLBAR_MODE_OFF);
     lv_obj_align(bottom_bar_, LV_ALIGN_BOTTOM_MID, 0, 0);
 
-    /* chat_message_label_ placed in bottom_bar_, multiline wrapped display */
+    /* chat_message_label_ 左对齐、自动换行，从正文区顶部开始 */
     chat_message_label_ = lv_label_create(bottom_bar_);
     lv_label_set_text(chat_message_label_, "");
     lv_obj_set_width(chat_message_label_, LV_HOR_RES - lvgl_theme->spacing(8));
     lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_style_text_color(chat_message_label_, lvgl_theme->text_color(), 0);
-    lv_obj_align(chat_message_label_, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_align(chat_message_label_, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);  // Hide until there is content
 #else
     /* Top layer: Bottom bar - fixed height at bottom */

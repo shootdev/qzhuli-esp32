@@ -37,6 +37,11 @@ protected:
     std::unique_ptr<LvglImage> identity_card_owned_;
     std::string identity_card_url_;
     std::thread identity_card_thread_;
+    lv_obj_t* standby_img_ = nullptr;          // 待机页整屏图（网关渲染）
+    std::unique_ptr<LvglImage> standby_card_owned_;
+    std::string standby_card_url_;
+    std::thread standby_card_thread_;
+    bool standby_visible_ = true;
     lv_obj_t* activation_popup_ = nullptr;
     lv_obj_t* activation_title_label_ = nullptr;
     lv_obj_t* activation_code_label_ = nullptr;
@@ -47,6 +52,7 @@ protected:
     void InitializeLcdThemes();
     void ShowEmotion();
     void DownloadIdentityCard(const std::string& url);
+    void DownloadStandbyCard(const std::string& url);
     virtual bool Lock(int timeout_ms = 0) override;
     virtual void Unlock() override;
 
@@ -61,7 +67,9 @@ public:
     virtual void SetChatMessage(const char* role, const char* content) override;
     virtual void SetActivationCode(const char* code, const char* message) override;
     virtual void SetIdentity(const std::string& name, const std::string& relation,
-                             const std::string& avatar_url) override;
+                             const std::string& avatar_url,
+                             const std::string& standby_url = "") override;
+    virtual void SetStandbyVisible(bool visible) override;
     virtual void RemoveChatMessage(const char* role, const char* content) override;
     virtual void ClearChatMessages() override;
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image) override;

@@ -302,11 +302,13 @@ void McpServer::AddCommonTools() {
                 "to clear.",
                 PropertyList({Property("name", kPropertyTypeString),
                               Property("relation", kPropertyTypeString),
-                              Property("avatar_url", kPropertyTypeString)}),
+                              Property("avatar_url", kPropertyTypeString),
+                              Property("standby_url", kPropertyTypeString)}),
                 [display](const PropertyList& properties) -> ReturnValue {
                     display->SetIdentity(properties["name"].value<std::string>(),
                                          properties["relation"].value<std::string>(),
-                                         properties["avatar_url"].value<std::string>());
+                                         properties["avatar_url"].value<std::string>(),
+                                         properties["standby_url"].value<std::string>());
                     return true;
                 });
     }

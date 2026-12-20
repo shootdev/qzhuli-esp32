@@ -54,12 +54,17 @@ public:
     // 激活浮层：传空 code 表示清除。默认实现忽略（OLED/表情屏无此能力）。
     virtual void SetActivationCode(const char* code, const char* message) { (void)code; (void)message; }
     // 当前对话对象的身份：名字 + 关系（数字员工/在职同事…）+ 头像 URL。空名字表示清除。
+    // standby_url 是待机页整屏图（大头像居中 + 名字 + 关系 + 唤醒提示），由网关渲染。
     virtual void SetIdentity(const std::string& name, const std::string& relation,
-                             const std::string& avatar_url) {
+                             const std::string& avatar_url,
+                             const std::string& standby_url = "") {
         (void)name;
         (void)relation;
         (void)avatar_url;
+        (void)standby_url;
     }
+    // 待机页开关：true 时显示整屏待机图（IDLE），false 时回到左上角常驻身份信息。
+    virtual void SetStandbyVisible(bool visible) { (void)visible; }
     // Remove a matching message without clearing newer content, when supported.
     virtual void RemoveChatMessage(const char* role, const char* content) {}
     virtual void ClearChatMessages();

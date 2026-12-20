@@ -1062,6 +1062,10 @@ void Application::HandleStateChangedEvent() {
     auto led = board.GetLed();
     led->OnStateChanged();
 
+    // 待机页（大头像居中整屏图）只在 IDLE 显示；聆听/回答切回左上角常驻身份信息
+    display->SetStandbyVisible(new_state == kDeviceStateIdle ||
+                               new_state == kDeviceStateUnknown);
+
     switch (new_state) {
         case kDeviceStateUnknown:
         case kDeviceStateIdle:
