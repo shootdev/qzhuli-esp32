@@ -306,6 +306,19 @@ void Application::Run() {
                 // SystemInfo::PrintTaskList();
                 // SystemInfo::PrintTaskCpuUsage(pdMS_TO_TICKS(1000));
             }
+
+            // 聆听空闲超时：连续 90 秒既没识别到语音也没有回复，就退回待机。
+            // 网关侧 ASR 失败/丢弃时不会给设备任何回包，没有这个超时设备会
+            // 永远停在「聆听中…」。
+            if (GetDeviceState() == kDeviceStateListening) {
+                if (++listening_idle_sec_ >= kListeningIdleTimeoutSec) {
+                    ESP_LOGI(TAG, "Listening idle %d s, back to standby", kListeningIdleTimeoutSec);
+                    listening_idle_sec_ = 0;
+                    HandleStopListeningEvent();
+                }
+            } else {
+                listening_idle_sec_ = 0;
+            }
         }
         if (bits & MAIN_EVENT_STARTUP_HINT_TIMEOUT) {
             HideStartupWakeWordHint();
@@ -663,6 +676,7 @@ void Application::InitializeProtocol() {
                 return;
             }
             if (strcmp(state->valuestring, "start") == 0) {
+                listening_idle_sec_ = 0;  // 有回复在播，重置聆听空闲计时
                 Schedule([this]() {
                     aborted_ = false;
                     SetDeviceState(kDeviceStateSpeaking);
@@ -694,6 +708,7 @@ void Application::InitializeProtocol() {
                 }
             }
         } else if (strcmp(type->valuestring, "stt") == 0) {
+            listening_idle_sec_ = 0;  // 识别到语音，重置聆听空闲计时
             auto text = cJSON_GetObjectItem(root, "text");
             if (cJSON_IsString(text)) {
                 std::vector<TextGlyph> glyphs;
@@ -1070,6 +1085,7 @@ void Application::HandleStateChangedEvent() {
         case kDeviceStateListening:
             display->SetStatus(Lang::Strings::LISTENING);
             display->SetEmotion("neutral");
+            listening_idle_sec_ = 0;  // 每次重新进入聆听都从头计时
 
             // Make sure the audio processor is running
             if (play_popup_on_listening_ || !audio_service_.IsAudioProcessorRunning()) {
