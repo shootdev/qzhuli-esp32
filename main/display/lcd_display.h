@@ -70,6 +70,7 @@ public:
                              const std::string& avatar_url,
                              const std::string& standby_url = "") override;
     virtual void SetStandbyVisible(bool visible) override;
+    virtual void SetCaption(const char* text, int progress) override;
     virtual void RemoveChatMessage(const char* role, const char* content) override;
     virtual void ClearChatMessages() override;
     virtual void SetPreviewImage(std::unique_ptr<LvglImage> image) override;

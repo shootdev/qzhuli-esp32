@@ -65,6 +65,11 @@ public:
     }
     // 待机页开关：true 时显示整屏待机图（IDLE），false 时回到左上角常驻身份信息。
     virtual void SetStandbyVisible(bool visible) { (void)visible; }
+    // 回答正文逐字高亮：progress = 已播报字符数（UTF-8 字符计），0 表示全未读。
+    virtual void SetCaption(const char* text, int progress) {
+        (void)text;
+        (void)progress;
+    }
     // Remove a matching message without clearing newer content, when supported.
     virtual void RemoveChatMessage(const char* role, const char* content) {}
     virtual void ClearChatMessages();

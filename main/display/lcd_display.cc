@@ -13,6 +13,7 @@
 #include <noto_emoji.h>
 #include <src/misc/cache/lv_cache.h>
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -506,8 +507,11 @@ void LcdDisplay::DownloadIdentityCard(const std::string& url) {
             if (identity_card_img_ != nullptr) {
                 lv_image_set_src(identity_card_img_, identity_card_owned_->image_dsc());
                 lv_obj_remove_flag(identity_card_img_, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_move_foreground(identity_box_);
+                // 待机页显示整屏图时不能把左上角身份信息放出来，否则会从透明处透出来
+                if (!standby_visible_) {
+                    lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
+                    lv_obj_move_foreground(identity_box_);
+                }
             }
         });
     });
@@ -591,6 +595,9 @@ void LcdDisplay::SetStandbyVisible(bool visible) {
         }
         if (identity_box_ != nullptr) {
             lv_obj_add_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (bottom_bar_ != nullptr) {
+            lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
         }
     } else {
         lv_obj_add_flag(standby_img_, LV_OBJ_FLAG_HIDDEN);
@@ -1436,6 +1443,55 @@ void LcdDisplay::SetPreviewImage(std::unique_ptr<LvglImage> image) {
     ESP_ERROR_CHECK(esp_timer_start_once(preview_timer_, PREVIEW_IMAGE_DURATION_MS * 1000));
 }
 
+void LcdDisplay::SetCaption(const char* text, int progress) {
+    if (!setup_ui_called_ || chat_message_label_ == nullptr) {
+        return;
+    }
+    DisplayLockGuard lock(this);
+    std::string s = text != nullptr ? text : "";
+    // UTF-8 字符起点，progress 按「字符」而非字节计
+    std::vector<size_t> starts;
+    for (size_t i = 0; i < s.size();) {
+        starts.push_back(i);
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        i += (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC0) ? 2 : 1;
+    }
+    starts.push_back(s.size());
+    int total = static_cast<int>(starts.size()) - 1;
+    if (progress < 0) {
+        progress = 0;
+    }
+    if (progress > total) {
+        progress = total;
+    }
+
+    // 已读白 / 当前字蓝 / 未读灰，LVGL recolor 语法 #RRGGBB text#
+    std::string out;
+    auto add = [&](int from, int to, unsigned rgb) {
+        if (from < 0 || to <= from || from >= total) {
+            return;
+        }
+        if (to > total) {
+            to = total;
+        }
+        char head[16];
+        snprintf(head, sizeof(head), "#%06X ", rgb);
+        out += head;
+        out.append(s, starts[from], starts[to] - starts[from]);
+        out += "#";
+    };
+    add(0, progress - 1, 0xF2F5F8);
+    add(progress - 1, progress, 0x4C8DFF);
+    add(progress, total, 0x8E9DAE);
+
+    lv_anim_delete(chat_message_label_, nullptr);
+    lv_label_set_recolor(chat_message_label_, true);
+    lv_label_set_text(chat_message_label_, out.c_str());
+    if (bottom_bar_ != nullptr && !hide_subtitle_) {
+        lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 void LcdDisplay::SetChatMessage(const char* role, const char* content) {
     if (!setup_ui_called_) {
         ESP_LOGW(TAG, "SetChatMessage('%s', '%s') called before SetupUI() - message will be lost!",
@@ -1452,6 +1508,7 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
         return;
     }
     lv_anim_delete(chat_message_label_, nullptr);
+    lv_label_set_recolor(chat_message_label_, false);  // 普通文本不做逐字着色
     lv_label_set_text(chat_message_label_, content);
     // Show bottom_bar_ only when there is content (and subtitle is not globally hidden)
     if (bottom_bar_ != nullptr) {

@@ -707,6 +707,16 @@ void Application::InitializeProtocol() {
                     });
                 }
             }
+        } else if (strcmp(type->valuestring, "caption") == 0) {
+            // 回答正文 + 播报进度：progress = 已播报字符数（UTF-8 字符）
+            auto text = cJSON_GetObjectItem(root, "text");
+            auto prog = cJSON_GetObjectItem(root, "progress");
+            if (cJSON_IsString(text)) {
+                std::string msg = text->valuestring;
+                int p = cJSON_IsNumber(prog) ? prog->valueint : (int)msg.size();
+                auto display = Board::GetInstance().GetDisplay();
+                Schedule([display, msg, p]() { display->SetCaption(msg.c_str(), p); });
+            }
         } else if (strcmp(type->valuestring, "stt") == 0) {
             listening_idle_sec_ = 0;  // 识别到语音，重置聆听空闲计时
             auto text = cJSON_GetObjectItem(root, "text");
