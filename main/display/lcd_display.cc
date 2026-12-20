@@ -1478,7 +1478,8 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
         snprintf(head, sizeof(head), "#%06X ", rgb);
         out += head;
         out.append(s, starts[from], starts[to] - starts[from]);
-        out += "#";
+        // LVGL recolor 每个颜色块必须用 "# " 收尾：相邻块 "#"+"#RRGGBB" 会被解析成乱码
+        out += "# ";
     };
     add(0, progress - 1, 0xF2F5F8);
     add(progress - 1, progress, 0x4C8DFF);
