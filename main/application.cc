@@ -700,8 +700,13 @@ void Application::InitializeProtocol() {
                         glyphs.clear();
                     }
                     ESP_LOGI(TAG, "<< %s", text->valuestring);
-                    Schedule([display, message = std::string(text->valuestring),
+                    Schedule([this, display, message = std::string(text->valuestring),
                               glyphs = std::move(glyphs), bpp]() {
+                        // 待机页显示整屏图时不放回答文字：宁可丢这一句，也不让文字压在待机图上
+                        if (GetDeviceState() == kDeviceStateIdle) {
+                            ESP_LOGW(TAG, "Dropping assistant text while in standby");
+                            return;
+                        }
                         display->AddTextGlyphs(glyphs, bpp);
                         display->SetChatMessage("assistant", message.c_str());
                     });
@@ -727,8 +732,12 @@ void Application::InitializeProtocol() {
                     glyphs.clear();
                 }
                 ESP_LOGI(TAG, ">> %s", text->valuestring);
-                Schedule([display, message = std::string(text->valuestring),
+                Schedule([this, display, message = std::string(text->valuestring),
                           glyphs = std::move(glyphs), bpp]() {
+                    // 待机页上不能出现语音文字（切换竞态会错位），先把状态拉回聆听
+                    if (!RecoverToListeningForStt()) {
+                        return;
+                    }
                     display->AddTextGlyphs(glyphs, bpp);
                     display->SetChatMessage("user", message.c_str());
                 });
@@ -1340,6 +1349,22 @@ void Application::SetListeningMode(ListeningMode mode) {
 
 ListeningMode Application::GetDefaultListeningMode() const {
     return aec_mode_ == kAecOff ? kListeningModeAutoStop : kListeningModeRealtime;
+}
+
+// 迟到的 stt：设备已经回到 IDLE（待机页）却又收到语音识别文本。
+// 待机页上出现文字就是界面错位（一行字压在整屏待机图上），此时必须切回聆听；
+// 音频通道已经关闭说明这一轮对话真的结束了，丢弃文本、保持待机。
+bool Application::RecoverToListeningForStt() {
+    if (GetDeviceState() != kDeviceStateIdle) {
+        return true;
+    }
+    if (!protocol_ || !protocol_->IsAudioChannelOpened()) {
+        ESP_LOGW(TAG, "stt arrived in standby with closed audio channel, dropping text");
+        return false;
+    }
+    ESP_LOGW(TAG, "stt arrived in standby, resyncing state to listening");
+    SetListeningMode(GetDefaultListeningMode());
+    return true;
 }
 
 void Application::Reboot() {

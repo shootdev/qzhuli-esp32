@@ -54,6 +54,7 @@ protected:
 
     void InitializeLcdThemes();
     void ShowEmotion();
+    bool HasConversationContent();  // 正文区当前是否有可显示的文字（待机/对话切换用）
     void DownloadIdentityCard(const std::string& url);
     void DownloadStandbyCard(const std::string& url);
     virtual bool Lock(int timeout_ms = 0) override;

@@ -27,6 +27,42 @@ LV_FONT_DECLARE(BUILTIN_ICON_FONT);
 LV_FONT_DECLARE(font_material_symbols_30_4);
 LV_FONT_DECLARE(font_noto_emoji_30_4);
 
+namespace {
+
+// 待机页 ↔ 对话页 过渡动画：交叉淡化 220ms。
+// 待机整屏图淡入/淡出的同时，左上角身份卡片和正文做反向淡化，
+// 避免切换过程中出现「待机图已消失、正文还没出来」的空屏错位。
+constexpr uint32_t kStandbyFadeMs = 220;
+
+void FadeObject(lv_obj_t* obj, lv_opa_t from, lv_opa_t to, bool hide_on_end) {
+    if (obj == nullptr) {
+        return;
+    }
+    // 打断同一对象上未完成的过渡，快速来回切换时不让两条动画抢同一个属性
+    lv_anim_delete(obj, nullptr);
+    lv_obj_set_style_opa(obj, from, 0);
+    if (!hide_on_end) {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, obj);
+    lv_anim_set_values(&anim, from, to);
+    lv_anim_set_duration(&anim, kStandbyFadeMs);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_in_out);
+    lv_anim_set_exec_cb(&anim, [](void* var, int32_t value) {
+        lv_obj_set_style_opa(static_cast<lv_obj_t*>(var), static_cast<lv_opa_t>(value), 0);
+    });
+    if (hide_on_end) {
+        lv_anim_set_completed_cb(&anim, [](lv_anim_t* a) {
+            lv_obj_add_flag(static_cast<lv_obj_t*>(a->var), LV_OBJ_FLAG_HIDDEN);
+        });
+    }
+    lv_anim_start(&anim);
+}
+
+}  // namespace
+
 void LcdDisplay::InitializeLcdThemes() {
     auto text_font = std::make_shared<LvglBuiltInFont>(&BUILTIN_TEXT_FONT);
     auto icon_font = std::make_shared<LvglBuiltInFont>(&BUILTIN_ICON_FONT);
@@ -509,6 +545,8 @@ void LcdDisplay::DownloadIdentityCard(const std::string& url) {
                 lv_obj_remove_flag(identity_card_img_, LV_OBJ_FLAG_HIDDEN);
                 // 待机页显示整屏图时不能把左上角身份信息放出来，否则会从透明处透出来
                 if (!standby_visible_) {
+                    // 过渡动画可能把不透明度留在了 0，先恢复再显示
+                    lv_obj_set_style_opa(identity_box_, LV_OPA_COVER, 0);
                     lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
                     lv_obj_move_foreground(identity_box_);
                 }
@@ -573,11 +611,24 @@ void LcdDisplay::DownloadStandbyCard(const std::string& url) {
             if (standby_img_ != nullptr) {
                 lv_image_set_src(standby_img_, standby_card_owned_->image_dsc());
                 if (standby_visible_) {
+                    // 过渡动画可能刚把不透明度拉到 0，这里恢复满不透明再显示
+                    lv_obj_set_style_opa(standby_img_, LV_OPA_COVER, 0);
                     lv_obj_remove_flag(standby_img_, LV_OBJ_FLAG_HIDDEN);
                 }
             }
         });
     });
+}
+
+bool LcdDisplay::HasConversationContent() {
+    if (chat_message_label_ != nullptr) {
+        const char* text = lv_label_get_text(chat_message_label_);
+        if (text != nullptr && text[0] != '\0') {
+            return true;
+        }
+    }
+    return caption_spans_ != nullptr && !last_caption_text_.empty() &&
+           !lv_obj_has_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);
 }
 
 void LcdDisplay::SetStandbyVisible(bool visible) {
@@ -590,19 +641,29 @@ void LcdDisplay::SetStandbyVisible(bool visible) {
     }
     standby_visible_ = visible;
     if (visible) {
+        // 待机：身份卡片与正文淡出，整屏待机图淡入
+        FadeObject(identity_box_, LV_OPA_COVER, LV_OPA_TRANSP, true);
+        FadeObject(bottom_bar_, LV_OPA_COVER, LV_OPA_TRANSP, true);
         if (standby_card_owned_ != nullptr) {
-            lv_obj_remove_flag(standby_img_, LV_OBJ_FLAG_HIDDEN);
+            FadeObject(standby_img_, LV_OPA_TRANSP, LV_OPA_COVER, false);
+        } else {
+            // 待机图还没下载完成：直接隐藏，等图片到位后由下载回调显示
+            lv_obj_add_flag(standby_img_, LV_OBJ_FLAG_HIDDEN);
         }
-        if (identity_box_ != nullptr) {
+    } else {
+        // 离开待机（聆听/回答）：整屏待机图淡出，身份卡片与正文淡入
+        FadeObject(standby_img_, LV_OPA_COVER, LV_OPA_TRANSP, true);
+        if (identity_box_ != nullptr && identity_card_owned_ != nullptr) {
+            FadeObject(identity_box_, LV_OPA_TRANSP, LV_OPA_COVER, false);
+        } else if (identity_box_ != nullptr) {
             lv_obj_add_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
         }
         if (bottom_bar_ != nullptr) {
-            lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
-        }
-    } else {
-        lv_obj_add_flag(standby_img_, LV_OBJ_FLAG_HIDDEN);
-        if (identity_box_ != nullptr && identity_card_owned_ != nullptr) {
-            lv_obj_remove_flag(identity_box_, LV_OBJ_FLAG_HIDDEN);
+            if (HasConversationContent() && !hide_subtitle_) {
+                FadeObject(bottom_bar_, LV_OPA_TRANSP, LV_OPA_COVER, false);
+            } else {
+                lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
+            }
         }
     }
 }
@@ -1565,7 +1626,8 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
 
     lv_obj_add_flag(chat_message_label_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);
-    if (bottom_bar_ != nullptr && !hide_subtitle_) {
+    if (bottom_bar_ != nullptr && !hide_subtitle_ && !standby_visible_) {
+        lv_obj_set_style_opa(bottom_bar_, LV_OPA_COVER, 0);
         lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
     }
 }
@@ -1594,9 +1656,12 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
     }
     // Show bottom_bar_ only when there is content (and subtitle is not globally hidden)
     if (bottom_bar_ != nullptr) {
-        if (content == nullptr || content[0] == '\0') {
+        const bool has_content = content != nullptr && content[0] != '\0';
+        // 待机页显示时绝不放出正文：状态切换竞态会让一行字压在整屏待机图上
+        if (!has_content || hide_subtitle_ || standby_visible_) {
             lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
-        } else if (!hide_subtitle_) {
+        } else {
+            lv_obj_set_style_opa(bottom_bar_, LV_OPA_COVER, 0);
             lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
         }
     }
@@ -1890,7 +1955,8 @@ void LcdDisplay::SetHideSubtitle(bool hide) {
             // Only show if there is actual content to display
             const char* text =
                 (chat_message_label_ != nullptr) ? lv_label_get_text(chat_message_label_) : nullptr;
-            if (text != nullptr && text[0] != '\0') {
+            if (text != nullptr && text[0] != '\0' && !standby_visible_) {
+                lv_obj_set_style_opa(bottom_bar_, LV_OPA_COVER, 0);
                 lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
             }
         }

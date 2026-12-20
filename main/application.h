@@ -193,6 +193,8 @@ private:
     void ShowActivationCode(const std::string& code, const std::string& message);
     void SetListeningMode(ListeningMode mode);
     ListeningMode GetDefaultListeningMode() const;
+    // 迟到的 stt 到达时设备若已回到待机，强制把状态切回聆听；返回 false 表示应丢弃该文本。
+    bool RecoverToListeningForStt();
     
     // State change handler called by state machine
     void OnStateChanged(DeviceState old_state, DeviceState new_state);
