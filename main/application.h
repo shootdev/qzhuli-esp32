@@ -158,7 +158,7 @@ private:
     bool play_popup_on_listening_ = false;  // Flag to play popup sound after state changes to listening
     bool pending_listening_start_ = false;  // Waiting for playback to drain before starting listening (auto mode)
     int clock_ticks_ = 0;
-    static constexpr int kListeningIdleTimeoutSec = 90;  // 聆听无活动超时（秒）
+    static constexpr int kListeningIdleTimeoutSec = 15;  // 聆听无活动超时（秒）：老板 2026-12-20 指定 15 秒
     int listening_idle_sec_ = 0;  // 聆听状态下连续无有效语音/回复的秒数，超时回待机
     TaskHandle_t activation_task_handle_ = nullptr;
 
