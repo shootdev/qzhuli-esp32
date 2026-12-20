@@ -1330,7 +1330,8 @@ void LcdDisplay::SetupUI() {
        老板 2026-12-20 要求正文占据绝大部分屏幕。 */
     bottom_bar_ = lv_obj_create(screen);
     lv_obj_set_width(bottom_bar_, LV_HOR_RES);
-    lv_obj_set_height(bottom_bar_, LV_VER_RES - 78);
+    // 正文从身份信息下方 16px 处开始（人物信息占 24..78），避免贴在一起
+    lv_obj_set_height(bottom_bar_, LV_VER_RES - 94);
     lv_obj_set_style_radius(bottom_bar_, 0, 0);
     lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_text_color(bottom_bar_, lvgl_theme->text_color(), 0);
