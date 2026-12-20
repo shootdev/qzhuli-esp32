@@ -1234,7 +1234,7 @@ void LcdDisplay::SetupUI() {
     /* 左上角身份卡片：整张图（头像+名字+关系）由网关渲染成 PNG，固件只解码显示，
        不渲染任何文字——本机中文字体是子集，缺字形会让 LVGL 求字宽时 panic。 */
     identity_box_ = lv_obj_create(screen);
-    lv_obj_set_size(identity_box_, 220, 54);
+    lv_obj_set_size(identity_box_, 260, 68);
     lv_obj_set_style_bg_opa(identity_box_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(identity_box_, 0, 0);
     lv_obj_set_style_pad_all(identity_box_, 0, 0);
@@ -1337,8 +1337,8 @@ void LcdDisplay::SetupUI() {
        老板 2026-12-20 要求正文占据绝大部分屏幕。 */
     bottom_bar_ = lv_obj_create(screen);
     lv_obj_set_width(bottom_bar_, LV_HOR_RES);
-    // 正文从身份信息下方 16px 处开始（人物信息占 24..78），避免贴在一起
-    lv_obj_set_height(bottom_bar_, LV_VER_RES - 94);
+    // 正文从身份信息下方 16px 处开始（人物信息占 24..92），避免贴在一起
+    lv_obj_set_height(bottom_bar_, LV_VER_RES - 108);
     lv_obj_set_style_radius(bottom_bar_, 0, 0);
     lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_text_color(bottom_bar_, lvgl_theme->text_color(), 0);
