@@ -1528,10 +1528,20 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
         line_h = 22;
     }
     const int chars_per_line = 17;  // 17px 字体、302px 宽：约 17 个中文字
-    int line_idx = progress / chars_per_line;
     lv_coord_t view_h = lv_obj_get_height(bottom_bar_);
     lv_coord_t content_h = lv_obj_get_height(caption_spans_);
-    int target = (line_idx + 1) * line_h - view_h;
+    // 用实际排版高度反推每行字数，中英文混排时比固定 17 字准
+    int lines = (int)(content_h / line_h);
+    int cpl = chars_per_line;
+    if (lines > 0 && total > 0) {
+        int est = (total + lines - 1) / lines;
+        if (est > 4 && est < 40) {
+            cpl = est;
+        }
+    }
+    int line_idx = progress / cpl;
+    // 提前一行就开始上移：当前播报行始终落在视口内（不等到掉出屏幕才滚）
+    int target = (line_idx + 2) * line_h - view_h;
     if (target < 0) {
         target = 0;
     }
@@ -1545,7 +1555,7 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
         lv_anim_init(&a);
         lv_anim_set_var(&a, caption_spans_);
         lv_anim_set_values(&a, lv_obj_get_y(caption_spans_), -target);
-        lv_anim_set_duration(&a, 180);
+        lv_anim_set_duration(&a, 110);
         lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
         lv_anim_set_exec_cb(&a, [](void* var, int32_t value) {
             lv_obj_set_y(static_cast<lv_obj_t*>(var), value);
