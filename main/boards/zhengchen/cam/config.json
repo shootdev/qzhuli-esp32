@@ -15,7 +15,8 @@
                 "CONFIG_LV_USE_FONT_PLACEHOLDER=y",
                 "CONFIG_XIAOZHI_CAMERA_ROTATE_DEG=90",
                 "CONFIG_USE_MULTILINE_CHAT_MESSAGE=y",
-                "CONFIG_XIAOZHI_HIDE_EMOJI=y"
+                "CONFIG_XIAOZHI_HIDE_EMOJI=y",
+                "CONFIG_LV_USE_SPAN=y"
             ]
         }
     ]

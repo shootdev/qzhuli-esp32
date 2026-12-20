@@ -1358,6 +1358,25 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_style_text_color(chat_message_label_, lvgl_theme->text_color(), 0);
     lv_obj_align(chat_message_label_, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    /* 逐字高亮用 span 组（多色文本），与普通文本 label 互斥显示 */
+    caption_spans_ = lv_spangroup_create(bottom_bar_);
+    lv_obj_set_width(caption_spans_, LV_HOR_RES - lvgl_theme->spacing(8));
+    lv_obj_align(caption_spans_, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_spangroup_set_align(caption_spans_, LV_TEXT_ALIGN_LEFT);
+    lv_spangroup_set_overflow(caption_spans_, LV_SPAN_OVERFLOW_CLIP);
+    lv_spangroup_set_mode(caption_spans_, LV_SPAN_MODE_BREAK);
+    lv_spangroup_set_max_lines(caption_spans_, 6);
+    for (int i = 0; i < 2; i++) {
+        lv_span_t* sp = lv_spangroup_add_span(caption_spans_);
+        if (sp != nullptr) {
+            lv_span_set_text(sp, "");
+            lv_style_set_text_color(lv_span_get_style(sp),
+                                    i == 0 ? lv_color_hex(0xF2F5F8) : lv_color_hex(0x4C8DFF));
+        }
+    }
+    lv_obj_add_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);
+
     lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);  // Hide until there is content
 #else
     /* Top layer: Bottom bar - fixed height at bottom */
@@ -1465,29 +1484,27 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
         progress = total;
     }
 
-    // 已读白 / 当前字蓝 / 未读灰，LVGL recolor 语法 #RRGGBB text#
-    std::string out;
-    auto add = [&](int from, int to, unsigned rgb) {
-        if (from < 0 || to <= from || from >= total) {
-            return;
+    // 两个 span 复用（已读 / 当前字），避免每帧增删 span 造成堆碎片。
+    // 还没读到的部分不显示：文字跟着语音一个字一个字长出来。
+    lv_span_t* done = lv_spangroup_get_child(caption_spans_, 0);
+    lv_span_t* cur = lv_spangroup_get_child(caption_spans_, 1);
+    if (done == nullptr || cur == nullptr) {
+        return;
+    }
+    auto piece = [&](int from, int to) {
+        if (from < 0 || to > total || to <= from) {
+            return std::string();
         }
-        if (to > total) {
-            to = total;
-        }
-        char head[16];
-        snprintf(head, sizeof(head), "#%06X ", rgb);
-        out += head;
-        out.append(s, starts[from], starts[to] - starts[from]);
-        // LVGL recolor 每个颜色块必须用 "# " 收尾：相邻块 "#"+"#RRGGBB" 会被解析成乱码
-        out += "# ";
+        return s.substr(starts[from], starts[to] - starts[from]);
     };
-    add(0, progress - 1, 0xF2F5F8);
-    add(progress - 1, progress, 0x4C8DFF);
-    add(progress, total, 0x8E9DAE);
+    std::string doneText = piece(0, progress - 1);
+    std::string curText = piece(progress - 1, progress);
+    lv_span_set_text(done, doneText.c_str());
+    lv_span_set_text(cur, curText.c_str());
+    lv_spangroup_refresh(caption_spans_);
 
-    lv_anim_delete(chat_message_label_, nullptr);
-    lv_label_set_recolor(chat_message_label_, true);
-    lv_label_set_text(chat_message_label_, out.c_str());
+    lv_obj_add_flag(chat_message_label_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);
     if (bottom_bar_ != nullptr && !hide_subtitle_) {
         lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
     }
@@ -1511,6 +1528,10 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
     lv_anim_delete(chat_message_label_, nullptr);
     lv_label_set_recolor(chat_message_label_, false);  // 普通文本不做逐字着色
     lv_label_set_text(chat_message_label_, content);
+    lv_obj_remove_flag(chat_message_label_, LV_OBJ_FLAG_HIDDEN);
+    if (caption_spans_ != nullptr) {
+        lv_obj_add_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);  // 回到普通文本显示
+    }
     // Show bottom_bar_ only when there is content (and subtitle is not globally hidden)
     if (bottom_bar_ != nullptr) {
         if (content == nullptr || content[0] == '\0') {
