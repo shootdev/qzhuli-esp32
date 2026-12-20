@@ -1357,12 +1357,14 @@ void LcdDisplay::SetupUI() {
     lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_style_text_color(chat_message_label_, lvgl_theme->text_color(), 0);
-    lv_obj_align(chat_message_label_, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_align(chat_message_label_, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
     /* 逐字高亮用 span 组（多色文本），与普通文本 label 互斥显示 */
     caption_spans_ = lv_spangroup_create(bottom_bar_);
     lv_obj_set_width(caption_spans_, LV_HOR_RES - lvgl_theme->spacing(8));
-    lv_obj_align(caption_spans_, LV_ALIGN_TOP_LEFT, 0, 0);
+    // 底部对齐：内容长高时整块向上生长，新行始终贴底可见，
+    // 最早的行被容器裁掉（LVGL 默认裁剪超出父对象的子对象），不需要滚动
+    lv_obj_align(caption_spans_, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     lv_spangroup_set_align(caption_spans_, LV_TEXT_ALIGN_LEFT);
     lv_spangroup_set_overflow(caption_spans_, LV_SPAN_OVERFLOW_CLIP);
     lv_spangroup_set_mode(caption_spans_, LV_SPAN_MODE_BREAK);
@@ -1503,8 +1505,7 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
     lv_span_set_text(done, doneText.c_str());
     lv_span_set_text(cur, curText.c_str());
     lv_spangroup_refresh(caption_spans_);
-    // 不做设备端滚动：网关只下发最新一屏（约 5 行）的文字，
-    // 最早的行由网关整行切掉，滚动容器在 spangroup 上渲染会错乱。
+    // 组贴在正文区底边，新行出现时整块上移一行，老行自动被裁掉。
 
     lv_obj_add_flag(chat_message_label_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);
