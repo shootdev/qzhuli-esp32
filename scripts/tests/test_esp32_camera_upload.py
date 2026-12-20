@@ -118,6 +118,7 @@ struct SystemInfo { static std::string GetMacAddress() { return "device-id"; } }
 class Esp32Camera {
 public:
     Frame* current_fb_;
+    uint16_t out_w_ = 0, out_h_ = 0;  // 旋转后的帧尺寸（0 = 未旋转）
     uint8_t* encode_buf_ = nullptr;
     size_t encode_buf_size_ = 0;
     std::string explain_url_ = "https://legacy.example/", explain_token_ = "legacy-token";
