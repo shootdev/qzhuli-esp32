@@ -182,6 +182,7 @@ private:
     void StartNotification(std::string audio_url, std::vector<NotifySubtitle> subtitles);
     void StopNotification();
     void HandleNotificationFinished(uint32_t playback_id, bool success);
+    void RestoreCachedIdentity();  // 开机用 NVS 里缓存的卡片地址补上待机页身份
 
     // Activation task (runs in background)
     void ActivationTask();

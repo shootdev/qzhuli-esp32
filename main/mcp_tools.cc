@@ -305,10 +305,25 @@ void McpServer::AddCommonTools() {
                               Property("avatar_url", kPropertyTypeString),
                               Property("standby_url", kPropertyTypeString)}),
                 [display](const PropertyList& properties) -> ReturnValue {
-                    display->SetIdentity(properties["name"].value<std::string>(),
-                                         properties["relation"].value<std::string>(),
-                                         properties["avatar_url"].value<std::string>(),
-                                         properties["standby_url"].value<std::string>());
+                    const std::string name = properties["name"].value<std::string>();
+                    const std::string relation = properties["relation"].value<std::string>();
+                    const std::string avatar_url = properties["avatar_url"].value<std::string>();
+                    const std::string standby_url = properties["standby_url"].value<std::string>();
+                    display->SetIdentity(name, relation, avatar_url, standby_url);
+                    // 记住这次的卡片地址：开机时语音通道还没开，网关推不了身份，
+                    // 只能靠上次缓存的 URL 自己把待机页补上（见 Application::RestoreCachedIdentity）。
+                    Settings settings("identity", true);
+                    if (name.empty()) {
+                        settings.EraseKey("name");
+                        settings.EraseKey("relation");
+                        settings.EraseKey("avatar_url");
+                        settings.EraseKey("standby_url");
+                    } else {
+                        settings.SetString("name", name);
+                        settings.SetString("relation", relation);
+                        settings.SetString("avatar_url", avatar_url);
+                        settings.SetString("standby_url", standby_url);
+                    }
                     return true;
                 });
     }

@@ -354,6 +354,25 @@ void Application::HandleNetworkConnectedEvent() {
     display->UpdateStatusBar(true);
 }
 
+// 开机把上次缓存的对话对象卡片重新拉一遍：语音通道要到第一次唤醒才打开，
+// 网关这时候还没机会推身份，不补的话待机页就是空的（老板 2026-12-20 提的现象）。
+void Application::RestoreCachedIdentity() {
+    auto display = Board::GetInstance().GetDisplay();
+    if (display == nullptr) {
+        return;
+    }
+    Settings settings("identity", false);
+    const std::string name = settings.GetString("name");
+    if (name.empty()) {
+        return;
+    }
+    const std::string relation = settings.GetString("relation");
+    const std::string avatar_url = settings.GetString("avatar_url");
+    const std::string standby_url = settings.GetString("standby_url");
+    ESP_LOGI(TAG, "Restoring cached identity: %s (%s)", name.c_str(), relation.c_str());
+    display->SetIdentity(name, relation, avatar_url, standby_url);
+}
+
 void Application::HandleNetworkDisconnectedEvent() {
     // Close current conversation when network disconnected
     auto state = GetDeviceState();
@@ -376,6 +395,10 @@ void Application::HandleActivationDoneEvent() {
 
     SystemInfo::PrintHeapStats();
     SetDeviceState(kDeviceStateIdle);
+
+    // 开机先用上次缓存的卡片地址把待机页补上：语音通道要到第一次唤醒才开，
+    // 网关此时还没机会推身份，不补就是一张空白的待机页。
+    RestoreCachedIdentity();
 
     has_server_time_ = ota_->HasServerTime();
 
