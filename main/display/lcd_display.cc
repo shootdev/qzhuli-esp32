@@ -1366,7 +1366,8 @@ void LcdDisplay::SetupUI() {
     lv_spangroup_set_align(caption_spans_, LV_TEXT_ALIGN_LEFT);
     lv_spangroup_set_overflow(caption_spans_, LV_SPAN_OVERFLOW_CLIP);
     lv_spangroup_set_mode(caption_spans_, LV_SPAN_MODE_BREAK);
-    lv_spangroup_set_max_lines(caption_spans_, 6);
+    // 不限制行数：文字超出正文区时把最早的行顶出可视区（靠 bottom_bar_ 上下滚动实现）
+    lv_obj_set_scroll_dir(bottom_bar_, LV_DIR_VER);
     for (int i = 0; i < 2; i++) {
         lv_span_t* sp = lv_spangroup_add_span(caption_spans_);
         if (sp != nullptr) {
@@ -1502,6 +1503,9 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
     lv_span_set_text(done, doneText.c_str());
     lv_span_set_text(cur, curText.c_str());
     lv_spangroup_refresh(caption_spans_);
+    // 滚到最底部：新文字始终可见，最早的行被顶出可视区
+    lv_obj_update_layout(bottom_bar_);
+    lv_obj_scroll_to_y(bottom_bar_, lv_obj_get_scroll_bottom(bottom_bar_), LV_ANIM_OFF);
 
     lv_obj_add_flag(chat_message_label_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);
@@ -1538,6 +1542,9 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
             lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
         } else if (!hide_subtitle_) {
             lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
+            // 长文本同样滚到底部，最新一行始终可见
+            lv_obj_update_layout(bottom_bar_);
+            lv_obj_scroll_to_y(bottom_bar_, lv_obj_get_scroll_bottom(bottom_bar_), LV_ANIM_OFF);
         }
     }
 #if CONFIG_USE_MULTILINE_CHAT_MESSAGE
