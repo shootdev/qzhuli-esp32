@@ -1414,13 +1414,28 @@ bool Application::UpgradeFirmware(const std::string& url, const std::string& ver
     audio_service_.Stop();
     vTaskDelay(pdMS_TO_TICKS(1000));
 
-    bool upgrade_success = Ota::Upgrade(upgrade_url, [this, display](int progress, size_t speed) {
-        char buffer[32];
-        snprintf(buffer, sizeof(buffer), "%d%% %uKB/s", progress, speed / 1024);
-        Schedule([display, message = std::string(buffer)]() {
-            display->SetChatMessage("system", message.c_str());
+    // 下载失败大多是瞬时的（CDN 回源抖动、DNS 抽风）：重试两次再放弃。
+    // 2026-12-20 实测：七牛回源冷缓存的首次下载失败，晚一点再试就成功。
+    constexpr int kMaxUpgradeAttempts = 3;
+    bool upgrade_success = false;
+    for (int attempt = 1; attempt <= kMaxUpgradeAttempts && !upgrade_success; ++attempt) {
+        upgrade_success = Ota::Upgrade(upgrade_url, [this, display](int progress, size_t speed) {
+            char buffer[32];
+            snprintf(buffer, sizeof(buffer), "%d%% %uKB/s", progress, speed / 1024);
+            Schedule([display, message = std::string(buffer)]() {
+                display->SetChatMessage("system", message.c_str());
+            });
         });
-    });
+        if (!upgrade_success && attempt < kMaxUpgradeAttempts) {
+            ESP_LOGW(TAG, "Firmware upgrade attempt %d/%d failed, retrying...", attempt,
+                     kMaxUpgradeAttempts);
+            char retry_message[64];
+            snprintf(retry_message, sizeof(retry_message), "重试 %d/%d", attempt + 1,
+                     kMaxUpgradeAttempts);
+            display->SetChatMessage("system", retry_message);
+            vTaskDelay(pdMS_TO_TICKS(3000 * attempt));
+        }
+    }
 
     if (!upgrade_success) {
         // Upgrade failed, restart audio service and continue running
