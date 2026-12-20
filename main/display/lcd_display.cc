@@ -1503,9 +1503,8 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
     lv_span_set_text(done, doneText.c_str());
     lv_span_set_text(cur, curText.c_str());
     lv_spangroup_refresh(caption_spans_);
-    // 滚到最底部：新文字始终可见，最早的行被顶出可视区
-    lv_obj_update_layout(bottom_bar_);
-    lv_obj_scroll_to_y(bottom_bar_, lv_obj_get_scroll_bottom(bottom_bar_), LV_ANIM_OFF);
+    // 不做设备端滚动：网关只下发最新一屏（约 5 行）的文字，
+    // 最早的行由网关整行切掉，滚动容器在 spangroup 上渲染会错乱。
 
     lv_obj_add_flag(chat_message_label_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);
@@ -1542,9 +1541,6 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
             lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
         } else if (!hide_subtitle_) {
             lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
-            // 长文本同样滚到底部，最新一行始终可见
-            lv_obj_update_layout(bottom_bar_);
-            lv_obj_scroll_to_y(bottom_bar_, lv_obj_get_scroll_bottom(bottom_bar_), LV_ANIM_OFF);
         }
     }
 #if CONFIG_USE_MULTILINE_CHAT_MESSAGE
