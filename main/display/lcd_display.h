@@ -33,6 +33,8 @@ protected:
     lv_obj_t* emoji_box_ = nullptr;
     lv_obj_t* chat_message_label_ = nullptr;
     lv_obj_t* caption_spans_ = nullptr;   // 逐字高亮用 span 组（多色文本）
+    int caption_offset_ = 0;               // 正文滚动偏移（卡拉OK式）
+    std::string last_caption_text_;
     lv_obj_t* identity_box_ = nullptr;      // 左上角身份卡片容器
     lv_obj_t* identity_card_img_ = nullptr; // 整张卡片图（网关渲染：头像+名字+关系）
     std::unique_ptr<LvglImage> identity_card_owned_;

@@ -1364,18 +1364,19 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_width(caption_spans_, LV_HOR_RES - lvgl_theme->spacing(8));
     // 底部对齐：内容长高时整块向上生长，新行始终贴底可见，
     // 最早的行被容器裁掉（LVGL 默认裁剪超出父对象的子对象），不需要滚动
-    lv_obj_align(caption_spans_, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_align(caption_spans_, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_spangroup_set_align(caption_spans_, LV_TEXT_ALIGN_LEFT);
     lv_spangroup_set_overflow(caption_spans_, LV_SPAN_OVERFLOW_CLIP);
     lv_spangroup_set_mode(caption_spans_, LV_SPAN_MODE_BREAK);
     // 不限制行数：文字超出正文区时把最早的行顶出可视区（靠 bottom_bar_ 上下滚动实现）
     lv_obj_set_scroll_dir(bottom_bar_, LV_DIR_VER);
-    for (int i = 0; i < 2; i++) {
+    // 0 已读过（白）/ 1 正在读（蓝）/ 2 还没读到（灰）
+    const uint32_t span_colors[3] = {0xF2F5F8, 0x4C8DFF, 0x8E9DAE};
+    for (int i = 0; i < 3; i++) {
         lv_span_t* sp = lv_spangroup_add_span(caption_spans_);
         if (sp != nullptr) {
             lv_span_set_text(sp, "");
-            lv_style_set_text_color(lv_span_get_style(sp),
-                                    i == 0 ? lv_color_hex(0xF2F5F8) : lv_color_hex(0x4C8DFF));
+            lv_style_set_text_color(lv_span_get_style(sp), lv_color_hex(span_colors[i]));
         }
     }
     lv_obj_add_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);
@@ -1471,6 +1472,13 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
     }
     DisplayLockGuard lock(this);
     std::string s = text != nullptr ? text : "";
+    // 新一段回答：清掉上一段的滚动偏移
+    if (s != last_caption_text_) {
+        last_caption_text_ = s;
+        caption_offset_ = 0;
+        lv_anim_delete(caption_spans_, nullptr);
+        lv_obj_set_y(caption_spans_, 0);
+    }
     // UTF-8 字符起点，progress 按「字符」而非字节计
     std::vector<size_t> starts;
     for (size_t i = 0; i < s.size();) {
@@ -1502,10 +1510,48 @@ void LcdDisplay::SetCaption(const char* text, int progress) {
     };
     std::string doneText = piece(0, progress - 1);
     std::string curText = piece(progress - 1, progress);
+    std::string restText = piece(progress, total);
     lv_span_set_text(done, doneText.c_str());
     lv_span_set_text(cur, curText.c_str());
+    lv_span_t* rest = lv_spangroup_get_child(caption_spans_, 2);
+    if (rest != nullptr) {
+        lv_span_set_text(rest, restText.c_str());
+    }
     lv_spangroup_refresh(caption_spans_);
-    // 组贴在正文区底边，新行出现时整块上移一行，老行自动被裁掉。
+
+    // 卡拉OK式滚动：全文排版固定（未读为灰，长度不变），只在换行时平滑上移一行，
+    // 这样文字位置稳定、不会每个字都跳。
+    lv_obj_update_layout(caption_spans_);
+    lv_obj_t* lbl_font_obj = chat_message_label_ != nullptr ? chat_message_label_ : caption_spans_;
+    lv_coord_t line_h = lv_font_get_line_height(lv_obj_get_style_text_font(lbl_font_obj, LV_PART_MAIN));
+    if (line_h <= 0) {
+        line_h = 22;
+    }
+    const int chars_per_line = 17;  // 17px 字体、302px 宽：约 17 个中文字
+    int line_idx = progress / chars_per_line;
+    lv_coord_t view_h = lv_obj_get_height(bottom_bar_);
+    lv_coord_t content_h = lv_obj_get_height(caption_spans_);
+    int target = (line_idx + 1) * line_h - view_h;
+    if (target < 0) {
+        target = 0;
+    }
+    int max_offset = content_h > view_h ? (content_h - view_h) : 0;
+    if (target > max_offset) {
+        target = max_offset;
+    }
+    if (target != caption_offset_) {
+        caption_offset_ = target;
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, caption_spans_);
+        lv_anim_set_values(&a, lv_obj_get_y(caption_spans_), -target);
+        lv_anim_set_duration(&a, 180);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_set_exec_cb(&a, [](void* var, int32_t value) {
+            lv_obj_set_y(static_cast<lv_obj_t*>(var), value);
+        });
+        lv_anim_start(&a);
+    }
 
     lv_obj_add_flag(chat_message_label_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(caption_spans_, LV_OBJ_FLAG_HIDDEN);
